@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Account;
+use App\Models\AdvanceTaxInstallment;
+use App\Models\BankAccount;
+use App\Models\CompanySetting;
+use App\Models\FiscalYear;
+use App\Services\AuditLogger;
+use App\Services\FinancialReportService;
+use App\Services\JournalPostingService;
+use App\Services\NepalVatReportService;
+use App\Support\Money;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use LogicException;
+
+class ComplianceController extends Controller
+{
+    public function __construct(
+        private readonly NepalVatReportService $vatService,
+        private readonly FinancialReportService $reportService,
+        private readonly JournalPostingService $journalService,
+        private readonly AuditLogger $auditLogger,
+    ) {}
+
+    public function annex13(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'fiscal_year_id' => ['nullable', 'integer', 'exists:fiscal_years,id'],
+            'threshold' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $fyId = $validated['fiscal_year_id']
+            ?? CompanySetting::current()?->active_fiscal_year_id
+            ?? FiscalYear::orderByDesc('id')->value('id');
+
+        if (! $fyId) {
+            return response()->json(['message' => 'No fiscal year available.'], 422);
+        }
+
+        return response()->json([
+            'data' => $this->vatService->annex13Report(
+                (int) $fyId,
+                (string) ($validated['threshold'] ?? '100000.00'),
+            ),
+        ]);
+    }
+
+    public function advanceTaxIndex(Request $request): JsonResponse
+    {
+        $fyId = $request->integer('fiscal_year_id')
+            ?: CompanySetting::current()?->active_fiscal_year_id
+            ?: FiscalYear::orderByDesc('id')->value('id');
+
+        $fy = FiscalYear::with('periods')->findOrFail($fyId);
+
+        $this->ensureInstallmentsSeeded($fy);
+
+        $installments = AdvanceTaxInstallment::with(['bankAccount:id,bank_name,account_name', 'journalEntry:id,entry_number', 'attachments'])
+            ->where('fiscal_year_id', $fy->id)
+            ->orderBy('installment_number')
+            ->get();
+
+        $pnl = $this->reportService->profitAndLoss($fy->start_date->toDateString(), $fy->end_date->toDateString());
+
+        return response()->json([
+            'data' => [
+                'fiscal_year' => $fy,
+                'ytd_net_profit_npr' => $pnl['net_profit_npr'] ?? '0.00',
+                'installments' => $installments,
+            ],
+        ]);
+    }
+
+    public function updateAdvanceTaxEstimate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'fiscal_year_id' => ['required', 'integer', 'exists:fiscal_years,id'],
+            'estimated_annual_profit_npr' => ['required', 'numeric', 'min:0'],
+            'tax_rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+
+        $fy = FiscalYear::with('periods')->findOrFail($validated['fiscal_year_id']);
+        $this->ensureInstallmentsSeeded($fy);
+
+        $profit = Money::round((string) $validated['estimated_annual_profit_npr'], 2);
+        $rate = (string) $validated['tax_rate_percent'];
+        $annualTax = Money::percent($profit, $rate, 2);
+
+        $rows = AdvanceTaxInstallment::where('fiscal_year_id', $fy->id)->orderBy('installment_number')->get();
+        foreach ($rows as $row) {
+            $target = Money::percent($annualTax, $row->cumulative_target_percent, 2);
+            $row->update([
+                'estimated_annual_profit_npr' => Money::normalize($profit, 4),
+                'tax_rate_percent' => Money::normalize($rate, 4),
+                'estimated_annual_tax_npr' => Money::normalize($annualTax, 4),
+                'cumulative_target_amount_npr' => Money::normalize($target, 4),
+            ]);
+        }
+
+        $this->auditLogger->log('advance_tax.estimate_updated', $fy, null, [
+            'estimated_annual_profit_npr' => $profit,
+            'tax_rate_percent' => $rate,
+            'estimated_annual_tax_npr' => $annualTax,
+        ]);
+
+        return response()->json([
+            'data' => AdvanceTaxInstallment::where('fiscal_year_id', $fy->id)->orderBy('installment_number')->get(),
+        ]);
+    }
+
+    public function payAdvanceTax(Request $request, AdvanceTaxInstallment $advanceTaxInstallment): JsonResponse
+    {
+        $validated = $request->validate([
+            'bank_account_id' => ['required', 'integer', 'exists:bank_accounts,id'],
+            'payment_date' => ['required', 'date'],
+            'amount_npr' => ['required', 'numeric', 'gt:0'],
+            'voucher_no' => ['required', 'string', 'max:80'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        try {
+            $updated = DB::transaction(function () use ($advanceTaxInstallment, $validated) {
+                $locked = AdvanceTaxInstallment::lockForUpdate()->findOrFail($advanceTaxInstallment->id);
+                if ($locked->status === 'paid') {
+                    throw new LogicException("{$locked->installment_label} is already marked paid.");
+                }
+
+                $advAccId = Account::where('code', '1250')->value('id')
+                    ?? throw new LogicException('Account 1250 (Advance Income Tax Receivable) is missing.');
+                $bank = BankAccount::findOrFail($validated['bank_account_id']);
+                $amount = Money::round((string) $validated['amount_npr'], 2);
+
+                $je = $this->journalService->createAndPost(
+                    entryDate: $validated['payment_date'],
+                    description: "Advance Income Tax ({$locked->installment_label}) — Voucher {$validated['voucher_no']}",
+                    lines: [
+                        [
+                            'account_id' => $advAccId,
+                            'description' => "Sec 94 Advance Tax — {$locked->installment_label}",
+                            'debit_npr' => $amount,
+                            'credit_npr' => '0',
+                        ],
+                        [
+                            'account_id' => $bank->coa_account_id,
+                            'description' => "Paid via {$bank->account_name} (Voucher {$validated['voucher_no']})",
+                            'debit_npr' => '0',
+                            'credit_npr' => $amount,
+                        ],
+                    ],
+                    sourceType: AdvanceTaxInstallment::class,
+                    sourceId: $locked->id,
+                );
+
+                $locked->update([
+                    'paid_amount_npr' => Money::normalize($amount, 4),
+                    'payment_date' => $validated['payment_date'],
+                    'voucher_no' => $validated['voucher_no'],
+                    'bank_account_id' => $bank->id,
+                    'journal_entry_id' => $je->id,
+                    'status' => 'paid',
+                    'notes' => $validated['notes'] ?? null,
+                    'created_by' => Auth::id(),
+                ]);
+
+                $this->auditLogger->log('advance_tax.paid', $locked, null, [
+                    'installment' => $locked->installment_label,
+                    'amount_npr' => $amount,
+                    'voucher_no' => $validated['voucher_no'],
+                ]);
+
+                return $locked->fresh(['bankAccount:id,bank_name,account_name', 'journalEntry:id,entry_number', 'attachments']);
+            });
+
+            return response()->json(['data' => $updated]);
+        } catch (LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    private function ensureInstallmentsSeeded(FiscalYear $fy): void
+    {
+        $periods = $fy->periods->keyBy('bs_month');
+        $milestones = [
+            [1, '1st Installment — Poush End (40%)', 9, '40.0000'],
+            [2, '2nd Installment — Chaitra End (70%)', 12, '70.0000'],
+            [3, '3rd Installment — Ashad End (100%)', 3, '100.0000'],
+        ];
+
+        foreach ($milestones as [$num, $label, $bsMonth, $pct]) {
+            $period = $periods->get($bsMonth);
+            AdvanceTaxInstallment::firstOrCreate(
+                ['fiscal_year_id' => $fy->id, 'installment_number' => $num],
+                [
+                    'installment_label' => $label,
+                    'due_bs_period' => $period?->period_code ?? sprintf('%d-%02d', $fy->start_bs_year, $bsMonth),
+                    'due_date' => $period?->end_date?->toDateString(),
+                    'estimated_annual_profit_npr' => '0.0000',
+                    'tax_rate_percent' => '25.0000',
+                    'estimated_annual_tax_npr' => '0.0000',
+                    'cumulative_target_percent' => $pct,
+                    'cumulative_target_amount_npr' => '0.0000',
+                    'paid_amount_npr' => '0.0000',
+                    'status' => 'pending',
+                ]
+            );
+        }
+    }
+}

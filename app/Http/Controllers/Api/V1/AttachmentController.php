@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\AdvanceTaxInstallment;
+use App\Models\Attachment;
+use App\Models\CreditNote;
+use App\Models\DebitNote;
+use App\Models\Employee;
+use App\Models\EmploymentContract;
+use App\Models\JournalEntry;
+use App\Models\Payment;
+use App\Models\PayrollStatutoryDeposit;
+use App\Models\PurchaseInvoice;
+use App\Models\SalesInvoice;
+use App\Models\VatReturn;
+use App\Services\AuditLogger;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AttachmentController extends Controller
+{
+    private const ALLOWED_TYPES = [
+        'sales_invoice' => SalesInvoice::class,
+        'purchase_invoice' => PurchaseInvoice::class,
+        'credit_note' => CreditNote::class,
+        'debit_note' => DebitNote::class,
+        'payment' => Payment::class,
+        'journal_entry' => JournalEntry::class,
+        'employee' => Employee::class,
+        'employment_contract' => EmploymentContract::class,
+        'payroll_statutory_deposit' => PayrollStatutoryDeposit::class,
+        'vat_return' => VatReturn::class,
+        'advance_tax_installment' => AdvanceTaxInstallment::class,
+    ];
+
+    private const TYPE_PERMISSIONS = [
+        SalesInvoice::class => ['view' => 'sales.view', 'upload' => 'sales.create'],
+        CreditNote::class => ['view' => 'sales.view', 'upload' => 'sales.create'],
+        PurchaseInvoice::class => ['view' => 'purchases.view', 'upload' => 'purchases.create'],
+        DebitNote::class => ['view' => 'purchases.view', 'upload' => 'purchases.create'],
+        Payment::class => ['view' => 'payments.view', 'upload' => 'payments.post'],
+        JournalEntry::class => ['view' => 'journals.view', 'upload' => 'journals.create'],
+        Employee::class => ['view' => 'employees.view', 'upload' => 'employees.manage'],
+        EmploymentContract::class => ['view' => 'employees.view', 'upload' => 'employees.manage'],
+        PayrollStatutoryDeposit::class => ['view' => 'payroll.view', 'upload' => 'payroll.pay'],
+        VatReturn::class => ['view' => 'vat_reports.view', 'upload' => 'vat_reports.finalize'],
+        AdvanceTaxInstallment::class => ['view' => 'reports.view', 'upload' => 'payments.post'],
+    ];
+
+    public function __construct(private readonly AuditLogger $auditLogger) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'in:'.implode(',', array_keys(self::ALLOWED_TYPES))],
+            'id' => ['required', 'integer'],
+        ]);
+
+        $modelClass = self::ALLOWED_TYPES[$validated['type']];
+        $this->authorizeModelType($request, $modelClass, 'view');
+
+        $attachments = Attachment::with('uploader:id,name')
+            ->where('attachable_type', $modelClass)
+            ->where('attachable_id', $validated['id'])
+            ->orderByDesc('id')
+            ->get();
+
+        return response()->json(['data' => $attachments]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'in:'.implode(',', array_keys(self::ALLOWED_TYPES))],
+            'id' => ['required', 'integer'],
+            'file' => ['required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,csv,xlsx'],
+        ]);
+
+        $modelClass = self::ALLOWED_TYPES[$validated['type']];
+        $this->authorizeModelType($request, $modelClass, 'upload');
+        $modelClass::findOrFail($validated['id']);
+
+        $file = $request->file('file');
+        $path = $file->store("attachments/{$validated['type']}/{$validated['id']}", 'local');
+
+        $attachment = Attachment::create([
+            'attachable_type' => $modelClass,
+            'attachable_id' => $validated['id'],
+            'file_name' => $file->getClientOriginalName(),
+            'disk' => 'local',
+            'path' => $path,
+            'mime_type' => $file->getMimeType(),
+            'size_bytes' => $file->getSize(),
+            'uploaded_by' => Auth::id(),
+            'created_at' => now(),
+        ]);
+
+        $this->auditLogger->log('attachment.uploaded', $attachment, null, [
+            'file_name' => $attachment->file_name,
+            'attachable_type' => $validated['type'],
+            'attachable_id' => $validated['id'],
+        ]);
+
+        return response()->json(['data' => $attachment], 201);
+    }
+
+    public function download(Request $request, Attachment $attachment): StreamedResponse
+    {
+        $this->authorizeModelType($request, $attachment->attachable_type, 'view');
+
+        return Storage::disk($attachment->disk)->download($attachment->path, $attachment->file_name);
+    }
+
+    private function authorizeModelType(Request $request, string $modelClass, string $action): void
+    {
+        $required = self::TYPE_PERMISSIONS[$modelClass][$action] ?? null;
+        if (! $required || ! $request->user()?->hasPermission($required)) {
+            abort(403, "Forbidden: missing required permission [{$required}] for attachment resource.");
+        }
+    }
+}
