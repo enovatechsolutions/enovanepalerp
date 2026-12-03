@@ -12,6 +12,8 @@ class DatabaseSeeder extends Seeder
             SystemSeeder::class,
             ChartOfAccountsSeeder::class,
             PayrollSeeder::class,
+            ReimbursementSeeder::class,
+            TaxAndAssetComplianceSeeder::class,
         ]);
     }
 }

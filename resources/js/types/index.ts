@@ -442,3 +442,190 @@ export interface FinalSettlementRow {
     journal_entry?: { id: number; entry_number: string } | null;
     payment_journal_entry?: { id: number; entry_number: string } | null;
 }
+
+export interface IrdFlagItem {
+    code: string;
+    severity: 'info' | 'warning' | 'error';
+    message: string;
+}
+
+export interface ExpenseClaimItemRow {
+    id: number;
+    expense_claim_id: number;
+    expense_date: string;
+    bs_date: string;
+    vat_period: string;
+    expense_account_id: number;
+    vendor_id: number | null;
+    vendor_name: string;
+    vendor_pan: string | null;
+    vendor_invoice_no: string | null;
+    invoice_type: 'full_tax_invoice' | 'abbreviated_tax_invoice' | 'pan_bill' | 'no_bill';
+    buyer_pan_matches_company: boolean;
+    payment_method_by_claimant: 'bank_transfer' | 'card_wallet' | 'cheque' | 'cash';
+    cash_exception_reason: string | null;
+    is_personal_expense: boolean;
+    description: string;
+    subtotal_npr: string;
+    tax_rate_id: number | null;
+    tax_rate_snapshot: string;
+    vat_amount_npr: string;
+    vat_claimability: 'full' | 'partial' | 'none';
+    claimable_ratio_snapshot: string;
+    claimable_vat_npr: string;
+    non_claimable_vat_npr: string;
+    tds_category_id: number | null;
+    tds_rate_snapshot: string;
+    tds_amount_npr: string;
+    gross_amount_npr: string;
+    net_reimbursable_npr: string;
+    is_tax_deductible: boolean;
+    ird_flags: IrdFlagItem[] | null;
+    expense_account?: { id: number; code: string; name: string } | null;
+    vendor?: { id: number; code: string; name: string; pan_number: string | null } | null;
+    tax_rate?: { id: number; code: string; name: string; rate: string } | null;
+    tds_category?: { id: number; code: string; name: string; section_ref: string; rate: string } | null;
+}
+
+export interface ExpenseClaimSettlementRow {
+    id: number;
+    settlement_number: string;
+    expense_claim_id: number;
+    bank_account_id: number;
+    settlement_date: string;
+    bs_date: string;
+    vat_period: string;
+    payment_method: 'bank_transfer' | 'cheque' | 'connectips' | 'cash';
+    reference_no: string | null;
+    amount_npr: string;
+    status: 'posted' | 'reversed';
+    bank_account?: { id: number; account_name: string; is_cash: boolean } | null;
+    journal_entry?: { id: number; entry_number: string } | null;
+}
+
+export interface ExpenseClaimRow {
+    id: number;
+    claim_number: string;
+    claim_type: 'employee_reimbursement' | 'director_personal_payment';
+    employee_id: number | null;
+    claimant_name: string;
+    claimant_pan: string | null;
+    claim_date: string;
+    bs_date: string;
+    vat_period: string;
+    title: string;
+    director_fund_source: 'personal_bank_transfer' | 'personal_card_or_wallet' | 'personal_cash' | null;
+    director_payment_ref: string | null;
+    taxable_amount_npr: string;
+    exempt_amount_npr: string;
+    input_vat_total_npr: string;
+    claimable_vat_amount_npr: string;
+    non_claimable_vat_amount_npr: string;
+    tds_amount_npr: string;
+    gross_amount_npr: string;
+    net_reimbursable_npr: string;
+    settled_amount_npr: string;
+    status: 'draft' | 'approved' | 'partially_settled' | 'settled' | 'reversed';
+    has_ird_warnings: boolean;
+    ird_compliance_summary: {
+        non_deductible_add_back_npr?: string;
+        warning_count?: number;
+        flags?: string[];
+    } | null;
+    employee?: { id: number; employee_code: string; full_name: string; pan_number: string | null } | null;
+    journal_entry?: { id: number; entry_number: string; status: string } | null;
+    items: ExpenseClaimItemRow[];
+    settlements: ExpenseClaimSettlementRow[];
+    attachments?: AttachmentRecord[];
+}
+
+export interface BankStatementLineRow {
+    id: number;
+    bank_statement_id: number;
+    line_number: number;
+    transaction_date: string;
+    bs_date: string;
+    reference_no: string | null;
+    description: string;
+    debit_amount: string;
+    credit_amount: string;
+    running_balance: string | null;
+    match_status: 'unmatched' | 'matched' | 'adjusted' | 'ignored';
+    matched_journal_line_id: number | null;
+    explanation: string | null;
+    matched_journal_line?: {
+        id: number;
+        debit_npr: string;
+        credit_npr: string;
+        journal_entry?: { id: number; entry_number: string; entry_date: string; bs_date: string } | null;
+    } | null;
+}
+
+export interface BankStatementRow {
+    id: number;
+    statement_number: string;
+    bank_account_id: number;
+    from_date: string;
+    to_date: string;
+    from_bs_date: string;
+    to_bs_date: string;
+    opening_balance: string;
+    closing_balance: string;
+    status: 'open' | 'reconciled';
+    bank_account?: {
+        id: number;
+        account_name: string;
+        bank_name: string | null;
+        currency_code: string;
+        coa_account?: { id: number; code: string; name: string } | null;
+    } | null;
+    lines: BankStatementLineRow[];
+    attachments?: AttachmentRecord[];
+}
+
+export interface FixedAssetRow {
+    id: number;
+    asset_code: string;
+    name: string;
+    tax_pool: 'A' | 'B' | 'C' | 'D' | 'E';
+    asset_account_id: number;
+    acquisition_date: string;
+    bs_date: string;
+    vat_period: string;
+    fiscal_year_id: number;
+    cost_npr: string;
+    salvage_value_npr: string;
+    useful_life_years: string;
+    absorption_thirds: number;
+    accumulated_accounting_dep_npr: string;
+    disposal_date: string | null;
+    disposal_bs_date: string | null;
+    disposal_proceeds_npr: string;
+    status: 'active' | 'disposed';
+    asset_account?: { id: number; code: string; name: string } | null;
+    fiscal_year?: { id: number; code: string } | null;
+}
+
+export interface Schedule2PoolRow {
+    pool: 'A' | 'B' | 'C' | 'D' | 'E';
+    label: string;
+    method: string;
+    normal_rate_percent: string;
+    effective_rate_percent: string;
+    opening_wdv_npr: string;
+    prior_unabsorbed_npr: string;
+    total_additions_npr: string;
+    absorbed_additions_npr: string;
+    unabsorbed_additions_npr: string;
+    disposal_proceeds_npr: string;
+    depreciation_base_npr: string;
+    balancing_charge_income_npr: string;
+    terminal_balancing_allowance_npr: string;
+    tax_depreciation_npr: string;
+    closing_wdv_npr: string;
+    repair_actual_npr: string;
+    repair_7_percent_limit_npr: string;
+    allowable_repair_npr: string;
+    excess_repair_capitalized_npr: string;
+    next_year_opening_base_npr: string;
+}

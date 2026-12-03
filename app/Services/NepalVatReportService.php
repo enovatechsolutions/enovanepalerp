@@ -8,6 +8,8 @@ use App\Models\Client;
 use App\Models\CompanySetting;
 use App\Models\CreditNote;
 use App\Models\DebitNote;
+use App\Models\ExpenseClaim;
+use App\Models\ExpenseClaimItem;
 use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
 use App\Models\Payment;
@@ -174,6 +176,48 @@ class NepalVatReportService
                 'claimable_input_vat_npr' => '-'.Money::round($dn->base_claimable_vat_amount, 2),
                 'non_claimable_input_vat_npr' => '-'.Money::round($dn->base_non_claimable_vat_amount, 2),
                 'remarks' => "Ref: {$dn->purchaseInvoice->bill_number} — {$dn->reason}",
+            ];
+        }
+
+        $claimItems = ExpenseClaimItem::with(['expenseClaim:id,claim_number,claim_type,claimant_name,vat_period,status'])
+            ->whereHas('expenseClaim', fn ($q) => $q->where('vat_period', $vatPeriod)->whereIn('status', [
+                ExpenseClaim::STATUS_APPROVED,
+                ExpenseClaim::STATUS_PARTIAL,
+                ExpenseClaim::STATUS_SETTLED,
+            ]))
+            ->where(function ($q) {
+                $q->where('invoice_type', ExpenseClaimItem::INVOICE_FULL_TAX)
+                    ->orWhere('vat_amount_npr', '>', 0);
+            })
+            ->orderBy('expense_date')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($claimItems as $item) {
+            $claim = $item->expenseClaim;
+            $hasVat = Money::gt((string) $item->vat_amount_npr, '0');
+            $docLabel = $claim->claim_type === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT
+                ? 'Personal Payment (Tax Inv)'
+                : 'Reimbursement (Tax Inv)';
+
+            $rows[] = [
+                'sno' => $sno++,
+                'doc_type' => $docLabel,
+                'bs_date' => $item->bs_date,
+                'ad_date' => $item->expense_date->toDateString(),
+                'bill_number' => $claim->claim_number,
+                'vendor_invoice_or_customs_no' => $item->vendor_invoice_no ?: $claim->claim_number,
+                'supplier_name' => $item->vendor_name,
+                'supplier_pan' => $item->vendor_pan,
+                'is_import' => false,
+                'is_reverse_charge' => false,
+                'total_purchase_npr' => Money::round((string) $item->gross_amount_npr, 2),
+                'exempt_purchase_npr' => $hasVat ? '0.00' : Money::round((string) $item->subtotal_npr, 2),
+                'taxable_purchase_npr' => $hasVat ? Money::round((string) $item->subtotal_npr, 2) : '0.00',
+                'total_input_vat_npr' => Money::round((string) $item->vat_amount_npr, 2),
+                'claimable_input_vat_npr' => Money::round((string) $item->claimable_vat_npr, 2),
+                'non_claimable_input_vat_npr' => Money::round((string) $item->non_claimable_vat_npr, 2),
+                'remarks' => "Paid by {$claim->claimant_name} ({$item->description})",
             ];
         }
 
