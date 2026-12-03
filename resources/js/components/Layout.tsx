@@ -9,8 +9,10 @@ import {
     Clock,
     FileCheck2,
     FileSpreadsheet,
+    HandCoins,
     KeyRound,
     Landmark,
+    Laptop,
     LayoutDashboard,
     LogOut,
     Moon,
@@ -69,6 +71,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
             { to: '/sales', label: 'Sales & Quotations', icon: Receipt, permission: 'sales.view' },
             { to: '/purchases', label: 'Purchases & Expenses', icon: FileSpreadsheet, permission: 'purchases.view' },
             { to: '/payments', label: 'Payments & TDS', icon: Wallet, permission: 'payments.view' },
+            { to: '/reimbursements', label: 'Reimbursements & Director', icon: HandCoins, permission: 'reimbursements.view' },
         ],
     },
     {
@@ -83,6 +86,8 @@ const navGroups: { title: string; items: NavItem[] }[] = [
         title: 'Accounting & Nepal VAT',
         items: [
             { to: '/accounts', label: 'COA & Banks', icon: Landmark, permission: 'accounts.view' },
+            { to: '/bank-reconciliation', label: 'Bank Reconciliation', icon: FileCheck2, permission: 'reconciliation.view' },
+            { to: '/fixed-assets', label: 'Fixed Assets & Depr.', icon: Laptop, permission: 'assets.view' },
             { to: '/journals', label: 'Journal & Ledger', icon: BookOpen, permission: 'journals.view' },
             { to: '/vat-reports', label: 'VAT Schedules (7–10)', icon: Scale, permission: 'vat_reports.view' },
             { to: '/ird-filing', label: 'IRD Portal Filing Sheet', icon: FileCheck2, permission: 'vat_reports.view' },
@@ -170,6 +175,8 @@ export function Layout() {
     const sideRef = useRef<HTMLElement>(null);
     const mainRef = useRef<HTMLDivElement>(null);
     const topRef = useRef<HTMLElement>(null);
+    const navScrollRef = useRef<HTMLElement>(null);
+    const navScrollTimerRef = useRef<number | null>(null);
     const snavRef = useRef<HTMLDivElement>(null);
     const pillRef = useRef<HTMLDivElement>(null);
     const mobRef = useRef<HTMLElement>(null);
@@ -212,6 +219,27 @@ export function Layout() {
         window.addEventListener('scroll', onScroll, { passive: true });
         return () => window.removeEventListener('scroll', onScroll);
     }, []);
+
+    useEffect(() => {
+        return () => {
+            if (navScrollTimerRef.current !== null) {
+                window.clearTimeout(navScrollTimerRef.current);
+            }
+        };
+    }, []);
+
+    const handleSideScroll = () => {
+        const el = navScrollRef.current;
+        if (!el) return;
+        el.classList.add('is-scrolling');
+        if (navScrollTimerRef.current !== null) {
+            window.clearTimeout(navScrollTimerRef.current);
+        }
+        navScrollTimerRef.current = window.setTimeout(() => {
+            el.classList.remove('is-scrolling');
+            navScrollTimerRef.current = null;
+        }, 900);
+    };
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -334,7 +362,7 @@ export function Layout() {
                     </button>
                 </div>
 
-                <nav className="flex-1 overflow-y-auto px-3 pb-4">
+                <nav ref={navScrollRef} onScroll={handleSideScroll} className="side__scroll flex-1 overflow-y-auto px-3 pb-4">
                     <div ref={snavRef} className="snav relative">
                         <div ref={pillRef} className="snav__pill" />
                         <div className="space-y-4">

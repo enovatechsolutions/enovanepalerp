@@ -9,6 +9,7 @@ use App\Models\BankAccount;
 use App\Models\CompanySetting;
 use App\Models\FiscalYear;
 use App\Services\AuditLogger;
+use App\Services\CorporateTaxComputationService;
 use App\Services\FinancialReportService;
 use App\Services\JournalPostingService;
 use App\Services\NepalVatReportService;
@@ -24,6 +25,7 @@ class ComplianceController extends Controller
     public function __construct(
         private readonly NepalVatReportService $vatService,
         private readonly FinancialReportService $reportService,
+        private readonly CorporateTaxComputationService $taxComputationService,
         private readonly JournalPostingService $journalService,
         private readonly AuditLogger $auditLogger,
     ) {}
@@ -178,6 +180,65 @@ class ComplianceController extends Controller
             });
 
             return response()->json(['data' => $updated]);
+        } catch (LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function taxComputation(Request $request): JsonResponse
+    {
+        $fyId = $request->integer('fiscal_year_id')
+            ?: CompanySetting::current()?->active_fiscal_year_id
+            ?: FiscalYear::orderByDesc('id')->value('id');
+
+        if (! $fyId) {
+            return response()->json(['message' => 'No fiscal year available.'], 422);
+        }
+
+        return response()->json([
+            'data' => $this->taxComputationService->compute((int) $fyId),
+        ]);
+    }
+
+    public function saveTaxComputation(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'fiscal_year_id' => ['required', 'integer', 'exists:fiscal_years,id'],
+            'corporate_tax_rate_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'it_export_concession_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'accelerated_depreciation_eligible' => ['boolean'],
+            'brought_forward_loss_npr' => ['nullable', 'numeric', 'min:0'],
+            'other_disallowed_expenses_npr' => ['nullable', 'numeric', 'min:0'],
+            'tax_exempt_income_npr' => ['nullable', 'numeric', 'min:0'],
+            'pollution_control_expense_npr' => ['nullable', 'numeric', 'min:0'],
+            'rd_expense_npr' => ['nullable', 'numeric', 'min:0'],
+            'donation_amount_npr' => ['nullable', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string'],
+            'finalize' => ['boolean'],
+            'post_provision_je' => ['boolean'],
+            'provision_date' => ['nullable', 'date'],
+        ]);
+
+        if ((! empty($validated['finalize']) || ! empty($validated['post_provision_je']))
+            && ! $request->user()->hasPermission('vat_reports.finalize')
+            && ! $request->user()->hasPermission('journals.post')
+        ) {
+            return response()->json(['message' => 'Forbidden: missing permission to finalize tax computation or post provision.'], 403);
+        }
+
+        try {
+            $saved = $this->taxComputationService->saveComputation(
+                fiscalYearId: (int) $validated['fiscal_year_id'],
+                data: $validated,
+                finalize: (bool) ($validated['finalize'] ?? false),
+                postProvisionJe: (bool) ($validated['post_provision_je'] ?? false),
+                provisionDate: $validated['provision_date'] ?? null,
+            );
+
+            return response()->json([
+                'data' => $this->taxComputationService->compute((int) $validated['fiscal_year_id']),
+                'record' => $saved,
+            ]);
         } catch (LogicException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

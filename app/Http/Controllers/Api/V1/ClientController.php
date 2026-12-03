@@ -55,7 +55,8 @@ class ClientController extends Controller
         ]);
 
         if (empty($validated['code'])) {
-            $next = (Client::max('id') ?? 0) + 1;
+            $latest = Client::where('code', 'like', 'CL-%')->orderByDesc('code')->value('code');
+            $next = ($latest && preg_match('/(\d+)$/', $latest, $m)) ? ((int) $m[1]) + 1 : 1;
             $validated['code'] = sprintf('CL-%04d', $next);
         }
 

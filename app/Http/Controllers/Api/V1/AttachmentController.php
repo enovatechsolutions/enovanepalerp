@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\AdvanceTaxInstallment;
 use App\Models\Attachment;
+use App\Models\BankStatement;
 use App\Models\CreditNote;
 use App\Models\DebitNote;
 use App\Models\Employee;
 use App\Models\EmploymentContract;
+use App\Models\ExpenseClaim;
 use App\Models\JournalEntry;
 use App\Models\Payment;
 use App\Models\PayrollStatutoryDeposit;
@@ -36,6 +38,8 @@ class AttachmentController extends Controller
         'payroll_statutory_deposit' => PayrollStatutoryDeposit::class,
         'vat_return' => VatReturn::class,
         'advance_tax_installment' => AdvanceTaxInstallment::class,
+        'expense_claim' => ExpenseClaim::class,
+        'bank_statement' => BankStatement::class,
     ];
 
     private const TYPE_PERMISSIONS = [
@@ -50,6 +54,8 @@ class AttachmentController extends Controller
         PayrollStatutoryDeposit::class => ['view' => 'payroll.view', 'upload' => 'payroll.pay'],
         VatReturn::class => ['view' => 'vat_reports.view', 'upload' => 'vat_reports.finalize'],
         AdvanceTaxInstallment::class => ['view' => 'reports.view', 'upload' => 'payments.post'],
+        ExpenseClaim::class => ['view' => 'reimbursements.view', 'upload' => 'reimbursements.create'],
+        BankStatement::class => ['view' => 'reconciliation.view', 'upload' => 'reconciliation.manage'],
     ];
 
     public function __construct(private readonly AuditLogger $auditLogger) {}

@@ -6,14 +6,17 @@ use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BankAccountController;
+use App\Http\Controllers\Api\V1\BankReconciliationController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanySettingController;
 use App\Http\Controllers\Api\V1\ComplianceController;
 use App\Http\Controllers\Api\V1\CurrencyController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\EmployeeController;
+use App\Http\Controllers\Api\V1\ExpenseClaimController;
 use App\Http\Controllers\Api\V1\FinancialReportController;
 use App\Http\Controllers\Api\V1\FiscalYearController;
+use App\Http\Controllers\Api\V1\FixedAssetController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
 use App\Http\Controllers\Api\V1\PaymentController;
@@ -149,6 +152,29 @@ Route::prefix('v1')->group(function () {
         Route::post('/advance-tax-installments/estimate', [ComplianceController::class, 'updateAdvanceTaxEstimate'])->middleware('permission:vat_reports.finalize');
         Route::post('/advance-tax-installments/{advanceTaxInstallment}/pay', [ComplianceController::class, 'payAdvanceTax'])->middleware('permission:payments.post');
 
+        // Corporate Tax Computation (Form D-03 & Schedules)
+        Route::get('/tax-computation', [ComplianceController::class, 'taxComputation'])->middleware('permission:reports.view');
+        Route::post('/tax-computation', [ComplianceController::class, 'saveTaxComputation'])->middleware('permission:vat_reports.finalize|journals.post');
+
+        // Bank Statements & Bank Reconciliation (BRS)
+        Route::get('/bank-statements', [BankReconciliationController::class, 'index'])->middleware('permission:reconciliation.view');
+        Route::post('/bank-statements', [BankReconciliationController::class, 'store'])->middleware('permission:reconciliation.manage');
+        Route::get('/bank-statements/unmatched-book-lines', [BankReconciliationController::class, 'unmatchedBookLines'])->middleware('permission:reconciliation.view');
+        Route::get('/bank-statements/{bankStatement}', [BankReconciliationController::class, 'show'])->middleware('permission:reconciliation.view');
+        Route::post('/bank-statements/{bankStatement}/auto-match', [BankReconciliationController::class, 'autoMatch'])->middleware('permission:reconciliation.manage');
+        Route::post('/bank-statements/{bankStatement}/finalize', [BankReconciliationController::class, 'finalize'])->middleware('permission:reconciliation.manage');
+        Route::post('/bank-statement-lines/{bankStatementLine}/match', [BankReconciliationController::class, 'matchLine'])->middleware('permission:reconciliation.manage');
+        Route::post('/bank-statement-lines/{bankStatementLine}/unmatch', [BankReconciliationController::class, 'unmatchLine'])->middleware('permission:reconciliation.manage');
+        Route::post('/bank-statement-lines/{bankStatementLine}/adjust', [BankReconciliationController::class, 'adjustLine'])->middleware('permission:reconciliation.manage');
+
+        // Fixed Assets Register & ITA 2058 Schedule 2 Pool Depreciation
+        Route::get('/fixed-assets', [FixedAssetController::class, 'index'])->middleware('permission:assets.view');
+        Route::post('/fixed-assets', [FixedAssetController::class, 'store'])->middleware('permission:assets.manage');
+        Route::post('/fixed-assets/{fixedAsset}/dispose', [FixedAssetController::class, 'dispose'])->middleware('permission:assets.manage');
+        Route::post('/fixed-assets/pool-balance', [FixedAssetController::class, 'updatePoolBalance'])->middleware('permission:assets.manage');
+        Route::post('/fixed-assets/depreciate', [FixedAssetController::class, 'postDepreciation'])->middleware('permission:assets.manage');
+        Route::get('/fixed-assets/schedule-2', [FixedAssetController::class, 'schedule2'])->middleware('permission:assets.view');
+
         // Employees, Contracts & Configurable Nepal Payroll Settings
         Route::get('/employees', [EmployeeController::class, 'index'])->middleware('permission:employees.view');
         Route::post('/employees', [EmployeeController::class, 'store'])->middleware('permission:employees.manage');
@@ -190,10 +216,18 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/payroll-reports/{reportType}', [PayrollController::class, 'reports'])->middleware('permission:payroll.view');
 
+        // Expense Reimbursements & Director Personal Payments (IRD Compliant)
+        Route::get('/expense-claims', [ExpenseClaimController::class, 'index'])->middleware('permission:reimbursements.view');
+        Route::post('/expense-claims', [ExpenseClaimController::class, 'store'])->middleware('permission:reimbursements.create');
+        Route::post('/expense-claims/{expenseClaim}/approve', [ExpenseClaimController::class, 'approve'])->middleware('permission:reimbursements.approve');
+        Route::post('/expense-claims/{expenseClaim}/reverse', [ExpenseClaimController::class, 'reverse'])->middleware('permission:reimbursements.approve');
+        Route::post('/expense-claims/{expenseClaim}/settle', [ExpenseClaimController::class, 'settle'])->middleware('permission:reimbursements.pay');
+        Route::post('/expense-claim-settlements/{expenseClaimSettlement}/reverse', [ExpenseClaimController::class, 'reverseSettlement'])->middleware('permission:reimbursements.pay');
+
         // Document Attachments
-        Route::get('/attachments', [AttachmentController::class, 'index'])->middleware('permission:audit_logs.view|employees.view|payroll.view|sales.view|purchases.view|vat_reports.view');
-        Route::post('/attachments', [AttachmentController::class, 'store'])->middleware('permission:sales.create|purchases.create|payments.post|journals.create|employees.manage|payroll.pay|vat_reports.finalize');
-        Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download'])->middleware('permission:sales.view|purchases.view|payments.view|journals.view|employees.view|payroll.view|vat_reports.view');
+        Route::get('/attachments', [AttachmentController::class, 'index'])->middleware('permission:audit_logs.view|employees.view|payroll.view|sales.view|purchases.view|vat_reports.view|reimbursements.view|reconciliation.view');
+        Route::post('/attachments', [AttachmentController::class, 'store'])->middleware('permission:sales.create|purchases.create|payments.post|journals.create|employees.manage|payroll.pay|vat_reports.finalize|reimbursements.create|reconciliation.manage');
+        Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download'])->middleware('permission:sales.view|purchases.view|payments.view|journals.view|employees.view|payroll.view|vat_reports.view|reimbursements.view|reconciliation.view');
 
         // Audit Logs
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit_logs.view');

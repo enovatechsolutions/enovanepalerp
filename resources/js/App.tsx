@@ -20,6 +20,9 @@ import { PayrollPage } from './pages/PayrollPage';
 import { SalesPage } from './pages/SalesPage';
 import { PurchasesPage } from './pages/PurchasesPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { ReimbursementsPage } from './pages/ReimbursementsPage';
+import { BankReconciliationPage } from './pages/BankReconciliationPage';
+import { FixedAssetsPage } from './pages/FixedAssetsPage';
 import { VatReportsPage } from './pages/VatReportsPage';
 import { FinancialReportsPage } from './pages/FinancialReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
@@ -68,6 +71,9 @@ export function App() {
                         <Route path="sales" element={<SalesPage />} />
                         <Route path="purchases" element={<PurchasesPage />} />
                         <Route path="payments" element={<PaymentsPage />} />
+                        <Route path="reimbursements" element={<ReimbursementsPage />} />
+                        <Route path="bank-reconciliation" element={<BankReconciliationPage />} />
+                        <Route path="fixed-assets" element={<FixedAssetsPage />} />
                         <Route path="journals" element={<JournalsPage />} />
                         <Route path="vat-reports" element={<VatReportsPage />} />
                         <Route path="ird-filing" element={<IrdFilingPage />} />

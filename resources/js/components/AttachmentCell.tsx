@@ -12,7 +12,9 @@ interface AttachmentCellProps {
         | 'payment'
         | 'journal_entry'
         | 'vat_return'
-        | 'advance_tax_installment';
+        | 'advance_tax_installment'
+        | 'expense_claim'
+        | 'bank_statement';
     entityId: number;
     attachments?: AttachmentRecord[];
     canUpload?: boolean;
