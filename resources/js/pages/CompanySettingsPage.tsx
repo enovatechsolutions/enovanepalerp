@@ -11,9 +11,16 @@ export function CompanySettingsPage() {
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const [daysText, setDaysText] = useState('15, 20');
 
     useEffect(() => {
-        apiRequest<{ data: CompanySetting }>('/company-settings').then((res) => setForm(res.data));
+        apiRequest<{ data: CompanySetting }>('/company-settings').then((res) => {
+            setForm(res.data);
+            const days = res.data.ird_reminder_bs_days;
+            if (Array.isArray(days) && days.length > 0) {
+                setDaysText(days.join(', '));
+            }
+        });
     }, []);
 
     if (!form) {
@@ -36,9 +43,17 @@ export function CompanySettingsPage() {
         setMessage(null);
         setError(null);
         try {
+            const parsedDays = daysText
+                .split(/[\s,;]+/)
+                .map((d) => Number(d.trim()))
+                .filter((n) => Number.isInteger(n) && n >= 1 && n <= 25);
+
             const res = await apiRequest<{ data: CompanySetting }>('/company-settings', {
                 method: 'PUT',
-                body: JSON.stringify(form),
+                body: JSON.stringify({
+                    ...form,
+                    ird_reminder_bs_days: parsedDays.length > 0 ? Array.from(new Set(parsedDays)) : [15, 20],
+                }),
             });
             setForm(res.data);
             setMessage('Company settings saved and logged in audit trail.');
@@ -176,6 +191,66 @@ export function CompanySettingsPage() {
                                 />
                             </div>
                         ))}
+                    </div>
+                </div>
+
+                <div>
+                    <div className="chead mb-3">
+                        <h2>IRD Filing Email Reminders (15th &amp; 20th BS)</h2>
+                        <p>
+                            Automatically notify Admin, Accountant users, and custom emails before the 25th BS statutory VAT &amp; e-TDS deadline.
+                        </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-3">
+                            <label className="inline-flex items-center gap-2 text-sm font-medium">
+                                <input
+                                    type="checkbox"
+                                    disabled={!canManage}
+                                    checked={form.ird_reminders_enabled ?? true}
+                                    onChange={(e) =>
+                                        setForm((prev) =>
+                                            prev ? { ...prev, ird_reminders_enabled: e.target.checked } : prev
+                                        )
+                                    }
+                                />
+                                Enable Automatic Daily BS Filing Reminders
+                            </label>
+                            <label className="inline-flex items-center gap-2 text-sm font-medium block">
+                                <input
+                                    type="checkbox"
+                                    disabled={!canManage}
+                                    checked={form.ird_reminder_notify_roles ?? true}
+                                    onChange={(e) =>
+                                        setForm((prev) =>
+                                            prev ? { ...prev, ird_reminder_notify_roles: e.target.checked } : prev
+                                        )
+                                    }
+                                />
+                                Send to All Active Admin &amp; Accountant Users
+                            </label>
+                            <div>
+                                <label className="field-label">Reminder BS Days of Due Month (e.g. 15, 20)</label>
+                                <input
+                                    value={daysText}
+                                    disabled={!canManage}
+                                    onChange={(e) => setDaysText(e.target.value)}
+                                    placeholder="15, 20"
+                                    className="input input--sm w-full font-mono"
+                                />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="field-label">Additional Email Recipients (comma or newline separated)</label>
+                            <textarea
+                                rows={4}
+                                disabled={!canManage}
+                                value={form.ird_reminder_emails ?? ''}
+                                onChange={(e) => setField('ird_reminder_emails', e.target.value)}
+                                placeholder="ca@firm.com.np, director@enovatech.com.np"
+                                className="textarea w-full text-sm"
+                            />
+                        </div>
                     </div>
                 </div>
 

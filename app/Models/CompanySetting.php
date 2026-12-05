@@ -43,12 +43,19 @@ class CompanySetting extends Model
         'fx_gain_loss_account_id',
         'retained_earnings_account_id',
         'ird_compliance_disclaimer',
+        'ird_reminders_enabled',
+        'ird_reminder_bs_days',
+        'ird_reminder_notify_roles',
+        'ird_reminder_emails',
     ];
 
     protected function casts(): array
     {
         return [
             'default_vat_rate' => 'decimal:4',
+            'ird_reminders_enabled' => 'boolean',
+            'ird_reminder_bs_days' => 'array',
+            'ird_reminder_notify_roles' => 'boolean',
         ];
     }
 

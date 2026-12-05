@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, FileCheck2, Printer } from 'lucide-react';
+import { Check, Copy, Download, FileCheck2, Mail, Printer } from 'lucide-react';
 import { AttachmentCell } from '../components/AttachmentCell';
 import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
@@ -7,7 +7,7 @@ import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
 import { downloadCsv } from '../lib/csv';
-import { AttachmentRecord, BankAccount, FiscalYear, Schedule2PoolRow } from '../types';
+import { AttachmentRecord, BankAccount, FiscalYear, Schedule2PoolRow, TaxRate, TdsCategory } from '../types';
 
 interface IrdSummaryPayload {
     vat_period: string;
@@ -215,7 +215,7 @@ export function IrdFilingPage() {
     const canEstimate = hasPermission('vat_reports.finalize');
     const canPayTax = hasPermission('payments.post');
 
-    const [tab, setTab] = useState<'monthly' | 'annex13' | 'advance' | 'd03'>('monthly');
+    const [tab, setTab] = useState<'monthly' | 'annex13' | 'advance' | 'd03' | 'guide' | 'reminders'>('monthly');
     const [periodCode, setPeriodCode] = useState('2083-08');
     const [periods, setPeriods] = useState<{ code: string; label: string }[]>([]);
     const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([]);
@@ -262,6 +262,56 @@ export function IrdFilingPage() {
         donation_amount_npr: '0',
         provision_date: new Date().toISOString().slice(0, 10),
     });
+
+    // Filing Guide & Live Rates Reference
+    const [guideSlabs, setGuideSlabs] = useState<
+        { id: number; slab_order: number; slab_name: string; min_amount: string; max_amount: string | null; rate_percent: string; is_sst_slab: boolean }[]
+    >([]);
+    const [guideTds, setGuideTds] = useState<TdsCategory[]>([]);
+    const [guideVat, setGuideVat] = useState<TaxRate[]>([]);
+
+    // Email Reminders
+    const [remindersData, setRemindersData] = useState<{
+        settings: {
+            ird_reminders_enabled: boolean;
+            ird_reminder_bs_days: number[];
+            ird_reminder_notify_roles: boolean;
+            ird_reminder_emails: string;
+        };
+        resolved_recipients: string[];
+        preview_summary: {
+            today_bs: string;
+            today_ad: string;
+            due_period_code: string;
+            due_period_label: string;
+            due_date_bs: string;
+            due_date_ad: string;
+            days_remaining: number;
+            has_pending_filings: boolean;
+            vat_summary: {
+                status: string;
+                settlement_status: string;
+                vat_payable_npr: string;
+                excess_credit_npr: string;
+            } | null;
+            pending_remittances: { head: string; pending_npr: string }[];
+            other_due_filings: string[];
+        };
+        logs: {
+            id: number;
+            reminder_type: string;
+            bs_period: string;
+            bs_trigger_date: string;
+            bs_day: number;
+            recipient_emails: string[];
+            status: string;
+            error_message: string | null;
+            sent_at: string | null;
+        }[];
+    } | null>(null);
+    const [testDate, setTestDate] = useState(new Date().toISOString().slice(0, 10));
+    const [overrideEmails, setOverrideEmails] = useState('');
+    const [sendingReminder, setSendingReminder] = useState(false);
 
     useEffect(() => {
         apiRequest<{ data: FiscalYear[] }>('/fiscal-years')
@@ -378,10 +428,58 @@ export function IrdFilingPage() {
         }
     };
 
+    const loadGuideRates = () => {
+        if (selectedFyId) {
+            apiRequest<{ data: typeof guideSlabs }>(`/payroll-tax-slabs?fiscal_year_id=${selectedFyId}`)
+                .then((r) => setGuideSlabs(r.data))
+                .catch(() => {});
+        }
+        apiRequest<{ data: TdsCategory[] }>('/tds-categories')
+            .then((r) => setGuideTds(r.data))
+            .catch(() => {});
+        apiRequest<{ data: TaxRate[] }>('/tax-rates')
+            .then((r) => setGuideVat(r.data))
+            .catch(() => {});
+    };
+
+    const loadReminders = (dateOverride?: string) => {
+        const qs = dateOverride ? `?date=${dateOverride}` : '';
+        apiRequest<{ data: typeof remindersData }>(`/ird-reminders${qs}`)
+            .then((r) => setRemindersData(r.data))
+            .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load email reminders'));
+    };
+
+    const sendReminderNow = async () => {
+        setSendingReminder(true);
+        setError(null);
+        setMessage(null);
+        try {
+            const res = await apiRequest<{ action: string; message: string }>('/ird-reminders/send-now', {
+                method: 'POST',
+                body: JSON.stringify({
+                    date: testDate,
+                    override_emails: overrideEmails.trim() || null,
+                }),
+            });
+            if (res.action === 'sent') {
+                setMessage(res.message);
+            } else {
+                setError(res.message);
+            }
+            loadReminders(testDate);
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : 'Failed to send reminder email');
+        } finally {
+            setSendingReminder(false);
+        }
+    };
+
     useEffect(() => {
         if (tab === 'annex13') loadAnnex13();
         if (tab === 'advance') loadAdvanceTax();
         if (tab === 'd03') loadD03();
+        if (tab === 'guide') loadGuideRates();
+        if (tab === 'reminders') loadReminders(testDate);
     }, [tab, selectedFyId, threshold]);
 
     const copySummary = async () => {
@@ -565,6 +663,8 @@ export function IrdFilingPage() {
                         { key: 'annex13', label: 'Annual Annex 13 (Party ≥ 1L)' },
                         { key: 'advance', label: 'Advance Tax (40% / 70% / 100%)' },
                         { key: 'd03', label: 'D-03 Tax Computation & Schedules' },
+                        { key: 'guide', label: 'How to File & Tax Rates (Guide)' },
+                        { key: 'reminders', label: 'Email Reminders (15th & 20th BS)' },
                     ]}
                 />
             </div>
@@ -1400,6 +1500,489 @@ export function IrdFilingPage() {
                                                 : formatMoney(d03.tax_credits.net_tax_payable_npr)}
                                         </td>
                                     </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            )}
+
+            {tab === 'guide' && (
+                <div className="space-y-6">
+                    <div className="alert alert--info text-xs leading-relaxed">
+                        <strong>How to File in IRD Taxpayer Portal (taxpayerportal.ird.gov.np):</strong> Use this ERP as your single
+                        source of truth—every VAT Schedule-10 box, e-TDS withholdee row, Annex 13 CSV, Advance Tax voucher, and D-03
+                        adjustment maps directly to the official IRD portal screens below.
+                    </div>
+
+                    <section className="card space-y-4">
+                        <div className="chead mb-0">
+                            <h2>Step-by-Step IRD Filing Workflows Using This System</h2>
+                            <p>Follow these 5 workflows in order so your portal returns match your General Ledger to the paisa.</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                            <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold">1. Monthly VAT Return (Schedule-10)</h3>
+                                    <span className="pill pill--warn">Due: 25th Next BS Month</span>
+                                </div>
+                                <ol className="list-decimal pl-4 space-y-1 text-[var(--ink-2)]">
+                                    <li>
+                                        Open <strong>Monthly IRD Portal Sheet</strong> (or <strong>VAT Schedules 7–10</strong>) and select the BS month.
+                                    </li>
+                                    <li>
+                                        Verify <strong>Annex 9 (Sales)</strong> and <strong>Annex 8 (Purchases + VAT-invoiced Reimbursements)</strong>.
+                                    </li>
+                                    <li>
+                                        On <code>taxpayerportal.ird.gov.np</code> → <strong>VAT → VAT Return Entry</strong>, enter PAN &amp; period to generate a Submission No.
+                                    </li>
+                                    <li>
+                                        Copy the exact 8 boxes from <strong>Section 2 (Schedule-10 Summary)</strong> into the IRD form.
+                                    </li>
+                                    <li>
+                                        If VAT Payable &gt; 0, pay E-Voucher under <strong>33114 (Services)</strong> or <strong>33113 (Goods)</strong> via ConnectIPS/Bank, then finalize &amp; upload receipt in <strong>VAT Schedules (7–10)</strong>.
+                                    </li>
+                                </ol>
+                                <button type="button" onClick={() => setTab('monthly')} className="btn btn--sm">
+                                    Open Monthly IRD Portal Sheet
+                                </button>
+                            </div>
+
+                            <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold">2. Monthly e-TDS Processing &amp; Submission</h3>
+                                    <span className="pill pill--warn">Due: 25th Next BS Month</span>
+                                </div>
+                                <ol className="list-decimal pl-4 space-y-1 text-[var(--ink-2)]">
+                                    <li>
+                                        In <strong>Monthly IRD Portal Sheet → Section 3</strong>, click <strong>e-TDS CSV</strong> to export Salary (<code>11211</code> 1% SST, <code>11112</code> Remuneration) and Vendor/Reimbursement TDS (under the actual vendor&apos;s PAN).
+                                    </li>
+                                    <li>
+                                        On IRD Portal → <strong>E-TDS → Withholdee Entry</strong>, enter each payee PAN, BS date, gross payment, TDS amount, and section/head.
+                                    </li>
+                                    <li>
+                                        Generate E-TDS Payment Voucher(s) per revenue head, pay via Bank/ConnectIPS, link voucher # in IRD e-TDS, and submit/verify.
+                                    </li>
+                                    <li>
+                                        Record the IRD Voucher # in <strong>Payroll &amp; Settlements → Tax &amp; e-TDS</strong> (Salary) and <strong>Payments &amp; TDS</strong> (Vendors) to clear Dashboard alerts.
+                                    </li>
+                                </ol>
+                                <button type="button" onClick={() => setTab('monthly')} className="btn btn--sm">
+                                    Open e-TDS Export Table
+                                </button>
+                            </div>
+
+                            <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold">3. Foreign Vendor Tax Settlement (Sec 88A + Reverse Charge VAT)</h3>
+                                    <span className="pill pill--info">AWS / GCP / SaaS</span>
+                                </div>
+                                <ol className="list-decimal pl-4 space-y-1 text-[var(--ink-2)]">
+                                    <li>
+                                        Record foreign SaaS/cloud/consulting bills in <strong>Purchases &amp; Expenses</strong> as <strong>Foreign SaaS / Reverse Charge</strong> using <code>TDS-FOREIGN-SAAS-15 (15% Sec 88A)</code>.
+                                    </li>
+                                    <li>
+                                        The ERP auto-books <strong>13% Reverse Charge Output VAT (2210)</strong>, claimable <strong>Input VAT (1200)</strong>, and <strong>15% Non-Resident TDS (2220)</strong>.
+                                    </li>
+                                    <li>
+                                        Report Reverse Charge VAT in monthly <strong>Schedule-10</strong> and deposit the <strong>15% Sec 88A TDS</strong> via <strong>E-TDS</strong> by the 25th of the next BS month before bank SWIFT remittance.
+                                    </li>
+                                    <li>
+                                        Settle the TDS entry in <strong>Payments &amp; TDS</strong> with your IRD voucher #.
+                                    </li>
+                                </ol>
+                            </div>
+
+                            <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold">4. Sec 94 Advance Income Tax (40% / 70% / 100%)</h3>
+                                    <span className="pill pill--info">Poush / Chaitra / Ashadh</span>
+                                </div>
+                                <ol className="list-decimal pl-4 space-y-1 text-[var(--ink-2)]">
+                                    <li>
+                                        Open the <strong>Advance Tax</strong> tab, enter estimated annual profit &amp; effective corporate tax rate, and save.
+                                    </li>
+                                    <li>
+                                        On IRD Portal → <strong>E-Payment / Tax Voucher</strong>, generate an Advance Income Tax voucher under Corporate Income Tax head and pay via Bank/ConnectIPS.
+                                    </li>
+                                    <li>
+                                        Click <strong>Pay Installment</strong> in the ERP to post <code>Dr 1250 / Cr Bank</code> and attach the voucher PDF—it automatically credits into Form D-03.
+                                    </li>
+                                </ol>
+                                <button type="button" onClick={() => setTab('advance')} className="btn btn--sm">
+                                    Open Advance Tax Tab
+                                </button>
+                            </div>
+
+                            <div className="p-4 rounded-xl space-y-2 lg:col-span-2" style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="text-[14px] font-bold">5. Annual Income Tax Return (Form D-03) &amp; Annex 13</h3>
+                                    <span className="pill pill--good">Due: Ashwin End (Sec 96) · Ext: Poush End (Sec 98)</span>
+                                </div>
+                                <ol className="list-decimal pl-4 space-y-1 text-[var(--ink-2)]">
+                                    <li>
+                                        <strong>Pre-Filing Audit Checks:</strong> Finalize all monthly statements in <strong>Bank Reconciliation (BRS)</strong> (zero unexplained credits), post annual book depreciation in <strong>Fixed Assets &amp; Depr.</strong>, and verify all <strong>1210 TDS Receivable</strong> certificates in <strong>Payments &amp; TDS</strong>.
+                                    </li>
+                                    <li>
+                                        Open <strong>D-03 Tax Computation &amp; Schedules</strong> → review Sec 21 add-backs, Schedule 2 Pool Depreciation, Sec 16 (7%) Repairs, Sec 11 IT Export Concession, and <code>1250</code>/<code>1210</code> tax credits → click <strong>Finalize &amp; Post Tax Provision (5300/2410)</strong>.
+                                    </li>
+                                    <li>
+                                        Open <strong>Annual Annex 13</strong> → export CSV of all customers &amp; suppliers (highlighting ≥ NPR 1,00,000).
+                                    </li>
+                                    <li>
+                                        On <code>taxpayerportal.ird.gov.np</code> → <strong>Income Tax → D-03 Return Entry</strong>, enter P&amp;L, Balance Sheet, Schedule-2 Depreciation &amp; D-03 tax figures, attach/enter Annex 13, pay balance tax due, and self-verify.
+                                    </li>
+                                </ol>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => setTab('d03')} className="btn btn--sm btn--primary">
+                                        Open D-03 Tax Computation
+                                    </button>
+                                    <button type="button" onClick={() => setTab('annex13')} className="btn btn--sm">
+                                        Open Annual Annex 13
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <section className="card card--flush">
+                            <div className="card__head">
+                                <div>
+                                    <h2>Live Individual Salary Tax Slabs (Selected FY)</h2>
+                                    <p>
+                                        FY 2083/84 uses the merged 5-tier Finance Act slabs (1%–29%); FY 2082/83 uses 6-tier slabs (1%–39%).
+                                        Editable in Employees &amp; Contracts.
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="table-wrap">
+                                <table className="table">
+                                    <thead>
+                                        <tr>
+                                            <th>Slab</th>
+                                            <th className="r">From (NPR)</th>
+                                            <th className="r">To (NPR)</th>
+                                            <th className="r">Rate</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {guideSlabs.map((s) => (
+                                            <tr key={s.id}>
+                                                <td>
+                                                    <div className="font-medium">{s.slab_name}</div>
+                                                    {s.is_sst_slab && <span className="pill pill--info">1% SST (Waived if SSF)</span>}
+                                                </td>
+                                                <td className="r font-mono">{formatMoney(s.min_amount)}</td>
+                                                <td className="r font-mono">{s.max_amount ? formatMoney(s.max_amount) : 'Above'}</td>
+                                                <td className="r font-mono font-bold">{Number(s.rate_percent)}%</td>
+                                            </tr>
+                                        ))}
+                                        {guideSlabs.length === 0 && (
+                                            <tr>
+                                                <td colSpan={4} className="text-center py-4 muted">
+                                                    Select a fiscal year or ensure payroll view permission.
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section className="card card--flush">
+                            <div className="card__head">
+                                <div>
+                                    <h2>Configured Nepal TDS &amp; VAT Rates (Live DB)</h2>
+                                    <p>Active rates from VAT &amp; TDS Rates configuration.</p>
+                                </div>
+                            </div>
+                            <div className="table-wrap">
+                                <table className="table">
+                                    <thead>
+                                        <tr>
+                                            <th>Code &amp; Name</th>
+                                            <th>Section</th>
+                                            <th className="r">Threshold</th>
+                                            <th className="r">Rate</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {guideVat.map((v) => (
+                                            <tr key={`vat-${v.id}`}>
+                                                <td>
+                                                    <span className="font-mono text-xs">{v.code}</span> — {v.name}
+                                                </td>
+                                                <td className="muted">VAT Act 2052</td>
+                                                <td className="r font-mono">0.00</td>
+                                                <td className="r font-mono font-bold">{Number(v.rate)}%</td>
+                                            </tr>
+                                        ))}
+                                        {guideTds.map((t) => (
+                                            <tr key={`tds-${t.id}`}>
+                                                <td>
+                                                    <span className="font-mono text-xs">{t.code}</span> — {t.name}
+                                                </td>
+                                                <td className="muted">{t.section_ref}</td>
+                                                <td className="r font-mono">{formatMoney(t.threshold_amount)}</td>
+                                                <td className="r font-mono font-bold">{Number(t.rate)}%</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+
+                    <section className="card card--flush">
+                        <div className="card__head">
+                            <div>
+                                <h2>Nepal Corporate Tax, Pool Depreciation &amp; Statutory Thresholds (ITA 2058 / VAT Act 2052)</h2>
+                                <p>Built-in statutory compliance rules enforced across your ERP.</p>
+                            </div>
+                        </div>
+                        <div className="table-wrap">
+                            <table className="table">
+                                <thead>
+                                    <tr>
+                                        <th>Rule / Head</th>
+                                        <th>Statutory Reference</th>
+                                        <th>Rate / Limit</th>
+                                        <th>Where Enforced in ERP</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td className="font-semibold">Standard Pvt. Ltd. Corporate Tax</td>
+                                        <td className="muted">ITA Schedule 1</td>
+                                        <td className="font-mono font-bold">25%</td>
+                                        <td>D-03 Tax Computation tab (configurable)</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">IT / Software Export Tax Concession</td>
+                                        <td className="muted">ITA Sec 11 &amp; Finance Act</td>
+                                        <td className="font-mono font-bold">50%–75% Exemption</td>
+                                        <td>D-03 Tax Computation (auto-splits export revenue share)</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Pool Depreciation (Pools A / B / C / D / E)</td>
+                                        <td className="muted">ITA Sec 19 &amp; Schedule 2</td>
+                                        <td className="font-mono">5% / 25% / 20% / 15% / SLM (3/3, 2/3, 1/3)</td>
+                                        <td>Fixed Assets &amp; Depr. → Schedule 2 tab</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Repair &amp; Maintenance Ceiling</td>
+                                        <td className="muted">ITA Sec 16(2)</td>
+                                        <td className="font-mono font-bold">7% of Pool Dep. Base</td>
+                                        <td>Fixed Assets Schedule 2 &amp; D-03 (excess capitalized)</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Vendor PAN / Cash Deduction Limits</td>
+                                        <td className="muted">ITA Sec 21(1)(d2) &amp; 21(2)</td>
+                                        <td className="font-mono font-bold">PAN &gt; 2,000 · Cash &le; 25,000</td>
+                                        <td>Reimbursements, Director Payments, Vendor Payments &amp; D-03</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Abbreviated Tax Invoice Limit</td>
+                                        <td className="muted">VAT Rules 2053 Rule 18</td>
+                                        <td className="font-mono font-bold">Max NPR 10,000 (No ITC)</td>
+                                        <td>Reimbursements &amp; Director Payments (ITC blocked automatically)</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Approved Donations Cap</td>
+                                        <td className="muted">ITA Sec 12</td>
+                                        <td className="font-mono font-bold">Lower of 5% ATI or NPR 1,00,000</td>
+                                        <td>D-03 Tax Computation</td>
+                                    </tr>
+                                    <tr>
+                                        <td className="font-semibold">Document Retention Window</td>
+                                        <td className="muted">ITA Sec 81 / VAT Rule 23</td>
+                                        <td className="font-mono font-bold">5 Yrs (Income Tax) / 6 Yrs (VAT)</td>
+                                        <td>Attachments archive on Invoices, BRS, Returns, Reimbursements</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            )}
+
+            {tab === 'reminders' && remindersData && (
+                <div className="space-y-6">
+                    <div className="alert alert--info text-xs leading-relaxed">
+                        <strong>Automatic BS Reminder Schedule:</strong> Runs daily at <strong>08:30 NPT</strong> via Laravel Scheduler (
+                        <code>ird:send-filing-reminders</code>) and automatically sends emails on BS day{' '}
+                        <strong>{remindersData.settings.ird_reminder_bs_days.join(' & ')}</strong> of each due month (10 days and 5 days
+                        before the 25th statutory VAT &amp; e-TDS deadline). Configure recipients &amp; BS days in{' '}
+                        <strong>Company Settings</strong>.
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="card space-y-3">
+                            <div className="flex items-center justify-between">
+                                <div className="chead mb-0">
+                                    <h2>Upcoming 25th Deadline Preview</h2>
+                                    <p>
+                                        For {remindersData.preview_summary.today_bs} BS ({remindersData.preview_summary.today_ad})
+                                    </p>
+                                </div>
+                                <span
+                                    className={`pill ${
+                                        remindersData.preview_summary.has_pending_filings ? 'pill--warn' : 'pill--good'
+                                    }`}
+                                >
+                                    {remindersData.preview_summary.has_pending_filings ? 'Filings Pending' : 'All Clear'}
+                                </span>
+                            </div>
+
+                            <div className="p-3 rounded-xl space-y-1.5 text-sm" style={{ background: 'var(--card-2)' }}>
+                                <div className="flex justify-between">
+                                    <span className="muted">Return Period Due</span>
+                                    <strong className="font-mono">
+                                        {remindersData.preview_summary.due_period_label} (
+                                        {remindersData.preview_summary.due_period_code})
+                                    </strong>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="muted">Statutory Deadline</span>
+                                    <strong className="font-mono">
+                                        {remindersData.preview_summary.due_date_bs} BS ({remindersData.preview_summary.days_remaining}{' '}
+                                        day(s) left)
+                                    </strong>
+                                </div>
+                                {remindersData.preview_summary.vat_summary && (
+                                    <div className="flex justify-between">
+                                        <span className="muted">
+                                            VAT Schedule-10 ({remindersData.preview_summary.vat_summary.status.toUpperCase()})
+                                        </span>
+                                        <span className="font-mono font-semibold">
+                                            Payable: NPR {formatMoney(remindersData.preview_summary.vat_summary.vat_payable_npr)}
+                                        </span>
+                                    </div>
+                                )}
+                                {remindersData.preview_summary.pending_remittances.map((r, i) => (
+                                    <div key={i} className="flex justify-between text-xs text-amber-700">
+                                        <span>{r.head}</span>
+                                        <span className="font-mono font-semibold">Pending: NPR {formatMoney(r.pending_npr)}</span>
+                                    </div>
+                                ))}
+                                {remindersData.preview_summary.other_due_filings.map((o, i) => (
+                                    <div key={i} className="text-xs text-sky-700 font-medium pt-1">
+                                        • {o}
+                                    </div>
+                                ))}
+                            </div>
+
+                            <div className="text-xs">
+                                <div className="font-semibold mb-1">
+                                    Active Recipients ({remindersData.resolved_recipients.length}):
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {remindersData.resolved_recipients.map((em) => (
+                                        <span key={em} className="pill pill--plain font-mono">
+                                            {em}
+                                        </span>
+                                    ))}
+                                    {remindersData.resolved_recipients.length === 0 && (
+                                        <span className="text-rose-600 font-semibold">
+                                            No recipients configured — check Company Settings.
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {canEstimate && (
+                            <div className="card space-y-3">
+                                <div className="chead mb-0">
+                                    <h2>Send Test / Immediate Reminder Email</h2>
+                                    <p>Preview a specific BS date (e.g. Mangsir 15 or Mangsir 20) and send immediately.</p>
+                                </div>
+                                <div>
+                                    <label className="field-label">Target Date (BS / AD Preview)</label>
+                                    <DualDateInput
+                                        value={testDate}
+                                        onChange={(val) => {
+                                            setTestDate(val);
+                                            loadReminders(val);
+                                        }}
+                                        ariaLabel="Reminder target date"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">
+                                        Override Recipient Emails (optional — leave blank to use Admin/Accountant + Company Settings list)
+                                    </label>
+                                    <input
+                                        value={overrideEmails}
+                                        onChange={(e) => setOverrideEmails(e.target.value)}
+                                        placeholder="you@company.com.np, ca@firm.com.np"
+                                        className="input w-full"
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={sendingReminder}
+                                    onClick={sendReminderNow}
+                                    className="btn btn--primary"
+                                >
+                                    <Mail className="w-4 h-4" />
+                                    {sendingReminder ? 'Sending…' : 'Send Reminder Email Now'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <section className="card card--flush">
+                        <div className="card__head">
+                            <div>
+                                <h2>Sent IRD Reminder History</h2>
+                                <p>Deduplicated log of scheduled (15th/20th BS) and manual reminder dispatches.</p>
+                            </div>
+                        </div>
+                        <div className="table-wrap">
+                            <table className="table table--stack">
+                                <thead>
+                                    <tr>
+                                        <th>Type</th>
+                                        <th>Return Period</th>
+                                        <th>BS Trigger Date</th>
+                                        <th>Recipients</th>
+                                        <th>Status</th>
+                                        <th>Note</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {remindersData.logs.map((l) => (
+                                        <tr key={l.id}>
+                                            <td className="font-mono text-xs">{l.reminder_type}</td>
+                                            <td className="font-mono font-semibold">{l.bs_period}</td>
+                                            <td className="font-mono">{l.bs_trigger_date} BS</td>
+                                            <td className="text-xs font-mono">{l.recipient_emails.join(', ')}</td>
+                                            <td>
+                                                <span
+                                                    className={`pill ${
+                                                        l.status === 'sent'
+                                                            ? 'pill--good'
+                                                            : l.status === 'skipped'
+                                                              ? 'pill--warn'
+                                                              : 'pill--bad'
+                                                    }`}
+                                                >
+                                                    {l.status}
+                                                </span>
+                                            </td>
+                                            <td className="text-xs muted">{l.error_message ?? 'Delivered'}</td>
+                                        </tr>
+                                    ))}
+                                    {remindersData.logs.length === 0 && (
+                                        <tr>
+                                            <td colSpan={6} className="text-center py-6 muted">
+                                                No reminders dispatched yet.
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>

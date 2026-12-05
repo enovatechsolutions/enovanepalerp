@@ -56,6 +56,11 @@ class CompanySettingController extends Controller
             'tds_receivable_account_id' => ['nullable', 'integer'],
             'fx_gain_loss_account_id' => ['nullable', 'integer'],
             'retained_earnings_account_id' => ['nullable', 'integer'],
+            'ird_reminders_enabled' => ['boolean'],
+            'ird_reminder_bs_days' => ['nullable', 'array', 'min:1'],
+            'ird_reminder_bs_days.*' => ['integer', 'min:1', 'max:25'],
+            'ird_reminder_notify_roles' => ['boolean'],
+            'ird_reminder_emails' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $old = $settings->toArray();

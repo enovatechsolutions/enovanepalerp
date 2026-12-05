@@ -73,6 +73,10 @@ export interface CompanySetting {
     payment_prefix: string;
     journal_entry_prefix: string;
     ird_compliance_disclaimer: string | null;
+    ird_reminders_enabled?: boolean;
+    ird_reminder_bs_days?: number[] | null;
+    ird_reminder_notify_roles?: boolean;
+    ird_reminder_emails?: string | null;
 }
 
 export interface TaxRate {

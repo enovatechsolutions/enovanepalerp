@@ -299,4 +299,25 @@ class BrsAssetsAndTaxComputationTest extends TestCase
 
         $this->assertNotNull($d03Res->json('record.provision_journal_entry_id'));
     }
+
+    public function test_payroll_seeder_provides_statutory_slabs_for_fy_2082_83_and_2083_84(): void
+    {
+        $accountant = User::where('email', 'accounts@enovatech.com.np')->firstOrFail();
+        $fy82 = FiscalYear::where('code', '2082/83')->firstOrFail();
+        $fy83 = FiscalYear::where('code', '2083/84')->firstOrFail();
+
+        $res82 = $this->actingAs($accountant, 'sanctum')
+            ->getJson("/api/v1/payroll-tax-slabs?fiscal_year_id={$fy82->id}")
+            ->assertOk();
+        $this->assertCount(6, $res82->json('data'));
+        $this->assertSame('500000.0000', $res82->json('data.0.max_amount'));
+        $this->assertSame('39.0000', $res82->json('data.5.rate_percent'));
+
+        $res83 = $this->actingAs($accountant, 'sanctum')
+            ->getJson("/api/v1/payroll-tax-slabs?fiscal_year_id={$fy83->id}")
+            ->assertOk();
+        $this->assertCount(5, $res83->json('data'));
+        $this->assertSame('1000000.0000', $res83->json('data.0.max_amount'));
+        $this->assertSame('29.0000', $res83->json('data.4.rate_percent'));
+    }
 }

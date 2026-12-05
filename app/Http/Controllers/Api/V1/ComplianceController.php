@@ -8,9 +8,11 @@ use App\Models\AdvanceTaxInstallment;
 use App\Models\BankAccount;
 use App\Models\CompanySetting;
 use App\Models\FiscalYear;
+use App\Models\IrdReminderLog;
 use App\Services\AuditLogger;
 use App\Services\CorporateTaxComputationService;
 use App\Services\FinancialReportService;
+use App\Services\IrdReminderService;
 use App\Services\JournalPostingService;
 use App\Services\NepalVatReportService;
 use App\Support\Money;
@@ -26,6 +28,7 @@ class ComplianceController extends Controller
         private readonly NepalVatReportService $vatService,
         private readonly FinancialReportService $reportService,
         private readonly CorporateTaxComputationService $taxComputationService,
+        private readonly IrdReminderService $reminderService,
         private readonly JournalPostingService $journalService,
         private readonly AuditLogger $auditLogger,
     ) {}
@@ -242,6 +245,60 @@ class ComplianceController extends Controller
         } catch (LogicException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function remindersIndex(Request $request): JsonResponse
+    {
+        $settings = CompanySetting::current();
+        $adDate = $request->filled('date') ? $request->string('date')->toString() : null;
+        $summary = $this->reminderService->buildDueFilingSummary($adDate);
+        $recipients = $settings ? $this->reminderService->resolveRecipients($settings) : [];
+        $logs = IrdReminderLog::with('triggerUser:id,name')
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get();
+
+        return response()->json([
+            'data' => [
+                'settings' => [
+                    'ird_reminders_enabled' => $settings?->ird_reminders_enabled ?? true,
+                    'ird_reminder_bs_days' => $settings?->ird_reminder_bs_days ?? [15, 20],
+                    'ird_reminder_notify_roles' => $settings?->ird_reminder_notify_roles ?? true,
+                    'ird_reminder_emails' => $settings?->ird_reminder_emails ?? '',
+                ],
+                'resolved_recipients' => $recipients,
+                'preview_summary' => $summary,
+                'logs' => $logs,
+            ],
+        ]);
+    }
+
+    public function sendReminderNow(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'date' => ['nullable', 'date'],
+            'override_emails' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $overrideList = null;
+        if (! empty($validated['override_emails'])) {
+            $overrideList = preg_split('/[\s,;]+/', (string) $validated['override_emails']) ?: [];
+        }
+
+        $result = $this->reminderService->processReminders(
+            adDate: $validated['date'] ?? null,
+            forceSend: true,
+            overrideEmails: $overrideList,
+        );
+
+        $status = $result['action'] === 'failed' ? 422 : 200;
+
+        return response()->json([
+            'action' => $result['action'],
+            'message' => $result['reason'],
+            'data' => $result['log'],
+            'summary' => $result['summary'],
+        ], $status);
     }
 
     private function ensureInstallmentsSeeded(FiscalYear $fy): void

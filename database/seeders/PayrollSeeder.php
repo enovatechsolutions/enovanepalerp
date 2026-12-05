@@ -111,48 +111,99 @@ class PayrollSeeder extends Seeder
 
         $fiscalYears = FiscalYear::whereIn('code', ['2082/83', '2083/84'])->get();
         foreach ($fiscalYears as $fy) {
-            $slabs = [
-                [
-                    'slab_order' => 1,
-                    'slab_name' => 'Slab 1 — Social Security Tax (Up to NPR 10,00,000)',
-                    'min_amount' => '0.0000',
-                    'max_amount' => '1000000.0000',
-                    'rate_percent' => '1.0000',
-                    'is_sst_slab' => true,
-                ],
-                [
-                    'slab_order' => 2,
-                    'slab_name' => 'Slab 2 — Next NPR 5,00,000 (10,00,001 – 15,00,000)',
-                    'min_amount' => '1000000.0000',
-                    'max_amount' => '1500000.0000',
-                    'rate_percent' => '10.0000',
-                    'is_sst_slab' => false,
-                ],
-                [
-                    'slab_order' => 3,
-                    'slab_name' => 'Slab 3 — Next NPR 10,00,000 (15,00,001 – 25,00,000)',
-                    'min_amount' => '1500000.0000',
-                    'max_amount' => '2500000.0000',
-                    'rate_percent' => '20.0000',
-                    'is_sst_slab' => false,
-                ],
-                [
-                    'slab_order' => 4,
-                    'slab_name' => 'Slab 4 — Next NPR 15,00,000 (25,00,001 – 40,00,000)',
-                    'min_amount' => '2500000.0000',
-                    'max_amount' => '4000000.0000',
-                    'rate_percent' => '27.0000',
-                    'is_sst_slab' => false,
-                ],
-                [
-                    'slab_order' => 5,
-                    'slab_name' => 'Slab 5 — Above NPR 40,00,000',
-                    'min_amount' => '4000000.0000',
-                    'max_amount' => null,
-                    'rate_percent' => '29.0000',
-                    'is_sst_slab' => false,
-                ],
-            ];
+            $slabs = $fy->code === '2082/83'
+                ? [
+                    [
+                        'slab_order' => 1,
+                        'slab_name' => 'Slab 1 — Social Security Tax (Up to NPR 5,00,000)',
+                        'min_amount' => '0.0000',
+                        'max_amount' => '500000.0000',
+                        'rate_percent' => '1.0000',
+                        'is_sst_slab' => true,
+                    ],
+                    [
+                        'slab_order' => 2,
+                        'slab_name' => 'Slab 2 — Next NPR 2,00,000 (5,00,001 – 7,00,000)',
+                        'min_amount' => '500000.0000',
+                        'max_amount' => '700000.0000',
+                        'rate_percent' => '10.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 3,
+                        'slab_name' => 'Slab 3 — Next NPR 3,00,000 (7,00,001 – 10,00,000)',
+                        'min_amount' => '700000.0000',
+                        'max_amount' => '1000000.0000',
+                        'rate_percent' => '20.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 4,
+                        'slab_name' => 'Slab 4 — Next NPR 10,00,000 (10,00,001 – 20,00,000)',
+                        'min_amount' => '1000000.0000',
+                        'max_amount' => '2000000.0000',
+                        'rate_percent' => '30.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 5,
+                        'slab_name' => 'Slab 5 — Next NPR 30,00,000 (20,00,001 – 50,00,000)',
+                        'min_amount' => '2000000.0000',
+                        'max_amount' => '5000000.0000',
+                        'rate_percent' => '36.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 6,
+                        'slab_name' => 'Slab 6 — Above NPR 50,00,000',
+                        'min_amount' => '5000000.0000',
+                        'max_amount' => null,
+                        'rate_percent' => '39.0000',
+                        'is_sst_slab' => false,
+                    ],
+                ]
+                : [
+                    [
+                        'slab_order' => 1,
+                        'slab_name' => 'Slab 1 — Social Security Tax (Up to NPR 10,00,000)',
+                        'min_amount' => '0.0000',
+                        'max_amount' => '1000000.0000',
+                        'rate_percent' => '1.0000',
+                        'is_sst_slab' => true,
+                    ],
+                    [
+                        'slab_order' => 2,
+                        'slab_name' => 'Slab 2 — Next NPR 5,00,000 (10,00,001 – 15,00,000)',
+                        'min_amount' => '1000000.0000',
+                        'max_amount' => '1500000.0000',
+                        'rate_percent' => '10.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 3,
+                        'slab_name' => 'Slab 3 — Next NPR 10,00,000 (15,00,001 – 25,00,000)',
+                        'min_amount' => '1500000.0000',
+                        'max_amount' => '2500000.0000',
+                        'rate_percent' => '20.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 4,
+                        'slab_name' => 'Slab 4 — Next NPR 15,00,000 (25,00,001 – 40,00,000)',
+                        'min_amount' => '2500000.0000',
+                        'max_amount' => '4000000.0000',
+                        'rate_percent' => '27.0000',
+                        'is_sst_slab' => false,
+                    ],
+                    [
+                        'slab_order' => 5,
+                        'slab_name' => 'Slab 5 — Above NPR 40,00,000',
+                        'min_amount' => '4000000.0000',
+                        'max_amount' => null,
+                        'rate_percent' => '29.0000',
+                        'is_sst_slab' => false,
+                    ],
+                ];
 
             foreach ($slabs as $slab) {
                 PayrollTaxSlab::updateOrCreate(
