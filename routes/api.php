@@ -156,6 +156,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/tax-computation', [ComplianceController::class, 'taxComputation'])->middleware('permission:reports.view');
         Route::post('/tax-computation', [ComplianceController::class, 'saveTaxComputation'])->middleware('permission:vat_reports.finalize|journals.post');
 
+        // IRD Filing Email Reminders (BS 15th & 20th before 25th deadline)
+        Route::get('/ird-reminders', [ComplianceController::class, 'remindersIndex'])->middleware('permission:vat_reports.view|settings.view');
+        Route::post('/ird-reminders/send-now', [ComplianceController::class, 'sendReminderNow'])->middleware('permission:vat_reports.finalize|settings.manage');
+
         // Bank Statements & Bank Reconciliation (BRS)
         Route::get('/bank-statements', [BankReconciliationController::class, 'index'])->middleware('permission:reconciliation.view');
         Route::post('/bank-statements', [BankReconciliationController::class, 'store'])->middleware('permission:reconciliation.manage');
