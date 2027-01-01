@@ -1897,14 +1897,14 @@ export function IrdFilingPage() {
                                             VAT Schedule-10 ({remindersData.preview_summary.vat_summary.status.toUpperCase()})
                                         </span>
                                         <span className="font-mono font-semibold">
-                                            Payable: NPR {formatMoney(remindersData.preview_summary.vat_summary.vat_payable_npr)}
+                                            Payable: {formatMoney(remindersData.preview_summary.vat_summary.vat_payable_npr)}
                                         </span>
                                     </div>
                                 )}
                                 {remindersData.preview_summary.pending_remittances.map((r, i) => (
                                     <div key={i} className="flex justify-between text-xs text-amber-700">
                                         <span>{r.head}</span>
-                                        <span className="font-mono font-semibold">Pending: NPR {formatMoney(r.pending_npr)}</span>
+                                        <span className="font-mono font-semibold">Pending: {formatMoney(r.pending_npr)}</span>
                                     </div>
                                 ))}
                                 {remindersData.preview_summary.other_due_filings.map((o, i) => (

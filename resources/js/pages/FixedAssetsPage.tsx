@@ -667,9 +667,9 @@ export function FixedAssetsPage() {
                             <div>
                                 <h2>Schedule 2 Tax Depreciation &amp; Sec 16 Repair Schedule — FY {schedule2.fiscal_year.code}</h2>
                                 <p>
-                                    Total Tax Depreciation: <strong className="font-mono">NPR {formatMoney(schedule2.totals.total_tax_depreciation_npr)}</strong> ·
-                                    Allowable Repairs: <strong className="font-mono">NPR {formatMoney(schedule2.totals.total_allowable_repair_npr)}</strong> ·
-                                    Excess Repair Capitalized: <strong className="font-mono">NPR {formatMoney(schedule2.totals.total_excess_repair_capitalized_npr)}</strong>
+                                    Total Tax Depreciation: <strong className="font-mono">{formatMoney(schedule2.totals.total_tax_depreciation_npr)}</strong> ·
+                                    Allowable Repairs: <strong className="font-mono">{formatMoney(schedule2.totals.total_allowable_repair_npr)}</strong> ·
+                                    Excess Repair Capitalized: <strong className="font-mono">{formatMoney(schedule2.totals.total_excess_repair_capitalized_npr)}</strong>
                                 </p>
                             </div>
                         </div>

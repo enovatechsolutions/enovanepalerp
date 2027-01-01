@@ -1172,7 +1172,7 @@ export function SalesPage() {
                                                 )}
                                                 <span> · Output VAT {formatMoney(inv.vat_amount, currency)}</span>
                                                 {currency !== 'NPR' && (
-                                                    <span> · NPR {formatMoney(inv.base_grand_total, 'NPR')}</span>
+                                                    <span> · {formatMoney(inv.base_grand_total, 'NPR')}</span>
                                                 )}
                                             </div>
                                         </div>

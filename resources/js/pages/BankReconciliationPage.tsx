@@ -555,7 +555,7 @@ export function BankReconciliationPage() {
                                 <strong>IRD Audit Risk — Unexplained Bank Credits:</strong>{' '}
                                 {selectedDetail.brs.unexplained_bank_credits_count} bank deposit(s) totaling{' '}
                                 <strong className="font-mono">
-                                    NPR {formatMoney(selectedDetail.brs.unmatched_statement_credits_npr)}
+                                    {formatMoney(selectedDetail.brs.unmatched_statement_credits_npr)}
                                 </strong>{' '}
                                 are unmatched in GL. Unexplained credits can be taxed as concealed income during an IRD audit.
                             </span>
@@ -642,7 +642,7 @@ export function BankReconciliationPage() {
                             <span className={`pill font-mono ${selectedDetail.brs.is_balanced ? 'pill--good' : 'pill--warn'}`}>
                                 {selectedDetail.brs.is_balanced
                                     ? 'Balanced (0.00)'
-                                    : `Diff: NPR ${formatMoney(selectedDetail.brs.difference_npr)}`}
+                                    : `Diff: ${formatMoney(selectedDetail.brs.difference_npr)}`}
                             </span>
                         </div>
                     </div>
@@ -655,8 +655,8 @@ export function BankReconciliationPage() {
                                     <p>
                                         {adjustLine.transaction_date} · {adjustLine.description} ·{' '}
                                         {Number(adjustLine.credit_amount) > 0
-                                            ? `Deposit NPR ${formatMoney(adjustLine.credit_amount)}`
-                                            : `Withdrawal NPR ${formatMoney(adjustLine.debit_amount)}`}
+                                            ? `Deposit ${formatMoney(adjustLine.credit_amount)}`
+                                            : `Withdrawal ${formatMoney(adjustLine.debit_amount)}`}
                                     </p>
                                 </div>
                                 <button type="button" onClick={() => setAdjustLine(null)} className="btn btn--sm btn--ghost">

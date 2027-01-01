@@ -361,19 +361,19 @@ export function ReimbursementsPage() {
             <div className="kpi-grid">
                 <div className="kpi-tile kpi-tile--1">
                     <div className="kpi-tile__label">Open Staff Reimbursements (2340)</div>
-                    <div className="kpi-tile__val font-mono">NPR {formatMoney(summary.open_employee_reimbursement_npr)}</div>
+                    <div className="kpi-tile__val font-mono">{formatMoney(summary.open_employee_reimbursement_npr)}</div>
                 </div>
                 <div className="kpi-tile kpi-tile--2">
                     <div className="kpi-tile__label">Open Due to Director (2350)</div>
-                    <div className="kpi-tile__val font-mono">NPR {formatMoney(summary.open_due_to_director_npr)}</div>
+                    <div className="kpi-tile__val font-mono">{formatMoney(summary.open_due_to_director_npr)}</div>
                 </div>
                 <div className="kpi-tile kpi-tile--3">
                     <div className="kpi-tile__label">Claimable Input VAT (Schedule 8)</div>
-                    <div className="kpi-tile__val font-mono">NPR {formatMoney(summary.claimable_vat_npr)}</div>
+                    <div className="kpi-tile__val font-mono">{formatMoney(summary.claimable_vat_npr)}</div>
                 </div>
                 <div className="kpi-tile kpi-tile--4">
                     <div className="kpi-tile__label">Sec 21 Non-Deductible Add-Back</div>
-                    <div className="kpi-tile__val font-mono">NPR {formatMoney(summary.non_deductible_add_back_npr)}</div>
+                    <div className="kpi-tile__val font-mono">{formatMoney(summary.non_deductible_add_back_npr)}</div>
                 </div>
             </div>
 
@@ -856,7 +856,7 @@ export function ReimbursementsPage() {
                                         Settle {settlingClaim.claim_number} — {settlingClaim.claimant_name}
                                     </h2>
                                     <p>
-                                        Remaining Payable: NPR{' '}
+                                        Remaining Payable:{' '}
                                         {formatMoney(
                                             Number(settlingClaim.net_reimbursable_npr) -
                                                 Number(settlingClaim.settled_amount_npr)
