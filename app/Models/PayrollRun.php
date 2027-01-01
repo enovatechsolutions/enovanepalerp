@@ -19,6 +19,8 @@ class PayrollRun extends Model
 
     public const STATUS_REVERSED = 'reversed';
 
+    public const APPROVED_STATUSES = [self::STATUS_APPROVED, self::STATUS_PARTIALLY_PAID, self::STATUS_PAID];
+
     protected $fillable = [
         'payroll_number',
         'fiscal_year_id',

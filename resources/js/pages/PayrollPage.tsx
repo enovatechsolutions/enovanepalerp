@@ -405,7 +405,7 @@ export function PayrollPage() {
                                     <input
                                         type="number"
                                         step="0.01"
-                                        placeholder="Optional amount, e.g. 19500"
+                                        placeholder="Optional amount, e.g. 19500 (0 if unpaid)"
                                         value={runForm.override_amount_npr}
                                         onChange={(e) => setRunForm({ ...runForm, override_amount_npr: e.target.value })}
                                         className="input font-mono"
@@ -710,7 +710,7 @@ export function PayrollPage() {
                         <form onSubmit={submitSettlement} className="card space-y-4">
                             <div className="chead mb-0">
                                 <h2>Generate Contract-End Final Settlement</h2>
-                                <p>Aggregates total earned, paid, unpaid salary, deducted tax, SSF, and pro-rata festival allowance (Basic × Months / 12). Salary tax is withheld on the festival allowance and leave encashment. Approve payroll for the last month of employment first.</p>
+                                <p>Aggregates total earned, paid, unpaid salary, deducted tax, SSF, and pro-rata festival allowance (Basic × Months / 12). Salary tax is withheld on the festival allowance and leave encashment. Approve payroll for every month of employment first. After the settlement, that payroll can no longer be reversed.</p>
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-start">
                                 <div className="md:col-span-2">

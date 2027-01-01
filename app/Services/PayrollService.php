@@ -257,12 +257,14 @@ class PayrollService
             $totalPfGratPayable = '0.00';
 
             foreach ($locked->items as $item) {
-                $jeLines[] = [
-                    'account_id' => $item->contract->salary_expense_account_id,
-                    'description' => "Salary Expense ({$locked->bs_period}) — {$item->employee->full_name}",
-                    'debit_npr' => $item->gross_salary_npr,
-                    'credit_npr' => '0',
-                ];
+                if (Money::gt($item->gross_salary_npr, '0')) {
+                    $jeLines[] = [
+                        'account_id' => $item->contract->salary_expense_account_id,
+                        'description' => "Salary Expense ({$locked->bs_period}) — {$item->employee->full_name}",
+                        'debit_npr' => $item->gross_salary_npr,
+                        'credit_npr' => '0',
+                    ];
+                }
 
                 $empEmployerBenefit = Money::add($item->employer_ssf_npr, $item->employer_pf_gratuity_npr, 2);
                 if (Money::gt($empEmployerBenefit, '0')) {
@@ -314,7 +316,8 @@ class PayrollService
                 ];
             }
 
-            $je = $this->journalService->createAndPost(
+            // An unpaid month is approved as a record of its own, with nothing to post
+            $je = $jeLines === [] ? null : $this->journalService->createAndPost(
                 entryDate: $locked->run_date->toDateString(),
                 description: "Payroll Run {$locked->payroll_number} ({$locked->bs_period})",
                 lines: $jeLines,
@@ -324,14 +327,14 @@ class PayrollService
 
             $locked->update([
                 'status' => PayrollRun::STATUS_APPROVED,
-                'journal_entry_id' => $je->id,
+                'journal_entry_id' => $je?->id,
                 'approved_by' => Auth::id(),
                 'approved_at' => now(),
             ]);
 
             $this->auditLogger->log('payroll_run.approved', $locked, null, [
                 'payroll_number' => $locked->payroll_number,
-                'journal_entry_id' => $je->id,
+                'journal_entry_id' => $je?->id,
             ]);
 
             return $locked->fresh(['items.employee', 'items.contract', 'journalEntry']);
@@ -349,6 +352,7 @@ class PayrollService
             if (Money::gt($locked->total_paid_npr, '0')) {
                 throw new LogicException('Cannot reverse a payroll run that already has salary payments recorded.');
             }
+            $this->assertNotInFinalSettlement($locked);
 
             if ($locked->journalEntry) {
                 $this->journalService->reverseEntry($locked->journalEntry, $reversalDate, $reason);
@@ -359,6 +363,23 @@ class PayrollService
 
             return $locked->fresh(['items.employee', 'journalEntry']);
         });
+    }
+
+    /**
+     * A final settlement pays out the salary approved before it, so that salary can no longer be taken back.
+     */
+    private function assertNotInFinalSettlement(PayrollRun $run): void
+    {
+        $contractIds = $run->items()->pluck('employment_contract_id');
+        EmploymentContract::whereKey($contractIds)->orderBy('id')->lockForUpdate()->get();
+
+        $settlementNumber = FinalSettlement::whereIn('employment_contract_id', $contractIds)
+            ->where('created_at', '>=', $run->approved_at)
+            ->value('settlement_number');
+
+        if ($settlementNumber !== null) {
+            throw new LogicException("Payroll run {$run->payroll_number} is part of final settlement {$settlementNumber} and can no longer be reversed.");
+        }
     }
 
     public function payPayrollItem(
@@ -616,19 +637,15 @@ class PayrollService
     public function createFinalSettlement(EmploymentContract $contract, array $data): FinalSettlement
     {
         return DB::transaction(function () use ($contract, $data) {
-            $contract->load('employee');
+            $contract = EmploymentContract::with('employee')->lockForUpdate()->findOrFail($contract->id);
             $settlementDate = CarbonImmutable::parse($data['settlement_date'])->toDateString();
             $bs = BikramSambatCalendar::adToBs($settlementDate);
 
             $items = PayrollItem::with('payrollRun:id,bs_period')
                 ->where('employment_contract_id', $contract->id)
-                ->whereHas('payrollRun', fn ($q) => $q->whereIn('status', [
-                    PayrollRun::STATUS_APPROVED,
-                    PayrollRun::STATUS_PARTIALLY_PAID,
-                    PayrollRun::STATUS_PAID,
-                ]))
+                ->whereHas('payrollRun', fn ($q) => $q->whereIn('status', PayrollRun::APPROVED_STATUSES))
                 ->get();
-            $this->assertLastMonthPayrollApproved($contract, $settlementDate, $items);
+            $this->assertEveryMonthApproved($contract, $settlementDate, $items);
 
             $totalEarned = Money::sum($items->pluck('gross_salary_npr')->all(), 2);
             $totalPaid = Money::sum($items->pluck('paid_amount_npr')->all(), 2);
@@ -784,30 +801,42 @@ class PayrollService
     }
 
     /**
-     * The settlement pays out approved salary and taxes benefits on top of it, so the salary of the
-     * last month would be left out of both while its payroll is missing or still a draft.
+     * The settlement pays out approved salary and taxes benefits on top of it, so the salary of a
+     * month whose payroll is missing or still a draft would be left out of both.
+     *
+     * Months before the company's first approved payroll were paid outside this payroll, so they are
+     * only required when they have a draft.
      *
      * @param  Collection<int, PayrollItem>  $approvedItems
      */
-    private function assertLastMonthPayrollApproved(EmploymentContract $contract, string $settlementDate, Collection $approvedItems): void
+    private function assertEveryMonthApproved(EmploymentContract $contract, string $settlementDate, Collection $approvedItems): void
     {
-        $lastMonth = BikramSambatCalendar::adToBs($this->lastDayEmployed($contract, $settlementDate))['vat_period'];
-        if ($approvedItems->contains(fn (PayrollItem $item) => $item->payrollRun->bs_period === $lastMonth)) {
-            return;
-        }
-
-        $draftNumber = PayrollRun::where('status', PayrollRun::STATUS_DRAFT)
-            ->where('bs_period', $lastMonth)
+        $lastDay = $this->lastDayEmployed($contract, $settlementDate);
+        $draftNumbers = PayrollRun::where('status', PayrollRun::STATUS_DRAFT)
             ->whereHas('items', fn ($q) => $q->where('employment_contract_id', $contract->id))
-            ->value('payroll_number');
-        if ($draftNumber !== null) {
-            throw new LogicException("Payroll run {$draftNumber} for {$lastMonth} is still a draft. Approve it before creating the final settlement.");
-        }
+            ->pluck('payroll_number', 'bs_period');
+        $payrollStart = FiscalPeriod::whereIn(
+            'id',
+            PayrollRun::whereIn('status', PayrollRun::APPROVED_STATUSES)->select('fiscal_period_id')
+        )->min('start_date') ?? $lastDay;
 
-        throw new LogicException(
-            "{$contract->employee->full_name} has no approved payroll for {$lastMonth}, the last month of employment. "
-            .'Generate and approve it before creating the final settlement. If employment ended in an earlier month, correct the contract end date first.'
-        );
+        $missingMonths = FiscalPeriod::where('end_date', '>=', $contract->start_date->toDateString())
+            ->where('start_date', '<=', $lastDay)
+            ->where(fn ($q) => $q->where('start_date', '>=', $payrollStart)->orWhereIn('period_code', $draftNumbers->keys()))
+            ->orderBy('start_date')
+            ->pluck('period_code')
+            ->push(BikramSambatCalendar::adToBs($lastDay)['vat_period'])
+            ->unique()
+            ->diff($approvedItems->pluck('payrollRun.bs_period'))
+            ->map(fn (string $month) => $draftNumbers->has($month) ? "{$month} (draft {$draftNumbers[$month]})" : $month);
+
+        if ($missingMonths->isNotEmpty()) {
+            throw new LogicException(
+                "{$contract->employee->full_name} has no approved payroll for {$missingMonths->implode(', ')}. "
+                .'Approve payroll for every month of employment before creating the final settlement, with amount 0 for an unpaid month. '
+                .'If employment ended in an earlier month, correct the contract end date first.'
+            );
+        }
     }
 
     private function lastDayEmployed(EmploymentContract $contract, string $asOfDate): string

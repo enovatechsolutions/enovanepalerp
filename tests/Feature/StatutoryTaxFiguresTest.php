@@ -12,6 +12,7 @@ use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\PayrollItem;
+use App\Models\PayrollRun;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Models\Vendor;
@@ -355,24 +356,143 @@ class StatutoryTaxFiguresTest extends TestCase
         $this->assertSame('297000.0000', $this->settle($employee, '2026-10-16')->json('data.outstanding_salary_npr'));
     }
 
-    #[DataProvider('settlementsMissingTheLastMonth')]
-    public function test_final_settlement_takes_the_last_month_from_the_end_of_employment(?string $contractEnd, string $settlementDate, string $lastMonth): void
+    #[DataProvider('settlementsMissingPayroll')]
+    public function test_final_settlement_needs_payroll_up_to_the_end_of_employment(?string $contractEnd, string $settlementDate, string $missingMonths): void
     {
         $employee = $this->createEmployeeWithContract(['end_date' => $contractEnd]);
         $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
 
         $response = $this->requestSettlement($employee, $settlementDate)->assertUnprocessable();
 
-        $this->assertStringContainsString("no approved payroll for {$lastMonth}", $response->json('message'));
+        $this->assertStringContainsString("no approved payroll for {$missingMonths}.", $response->json('message'));
     }
 
-    public static function settlementsMissingTheLastMonth(): array
+    public static function settlementsMissingPayroll(): array
     {
         return [
-            'settled months after the contract ended' => ['2026-10-16', '2026-12-20', '2083-06'],
+            'settled months after the contract ended' => ['2026-10-16', '2026-12-20', '2083-05, 2083-06'],
             'left before the contract ended' => ['2026-10-16', '2026-09-10', '2083-05'],
             'contract without an end date' => [null, '2026-09-10', '2083-05'],
         ];
+    }
+
+    public function test_final_settlement_is_blocked_by_an_earlier_month_without_approved_payroll(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+        $this->approvePayroll($this->generatePayroll($employee, '2083-06'));
+
+        $withoutPayroll = $this->requestSettlement($employee, '2026-10-16')->assertUnprocessable();
+        $this->assertStringContainsString('no approved payroll for 2083-05.', $withoutPayroll->json('message'));
+
+        $earlierMonth = $this->generatePayroll($employee, '2083-05');
+        $withDraft = $this->requestSettlement($employee, '2026-10-16')->assertUnprocessable();
+        $this->assertStringContainsString("2083-05 (draft {$earlierMonth->json('data.payroll_number')})", $withDraft->json('message'));
+
+        $this->approvePayroll($earlierMonth);
+        $this->assertSame('300000.0000', $this->settle($employee, '2026-10-16')->json('data.total_salary_earned_npr'));
+    }
+
+    public function test_final_settlement_is_blocked_by_a_first_month_missed_while_others_were_on_payroll(): void
+    {
+        $colleague = Employee::create(['employee_code' => 'EMP-OTHER', 'full_name' => 'Colleague', 'gender' => 'male', 'marital_status' => 'single']);
+        $this->createContract($colleague);
+        $this->approvePayroll($this->generatePayroll($colleague, '2083-04'));
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-09-16']);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+
+        $response = $this->requestSettlement($employee, '2026-09-16')->assertUnprocessable();
+
+        $this->assertStringContainsString('no approved payroll for 2083-04.', $response->json('message'));
+    }
+
+    public function test_final_settlement_is_blocked_by_a_draft_older_than_the_first_approved_payroll(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-09-16']);
+        $draft = $this->generatePayroll($employee, '2083-04');
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+
+        $response = $this->requestSettlement($employee, '2026-09-16')->assertUnprocessable();
+
+        $this->assertStringContainsString("2083-04 (draft {$draft->json('data.payroll_number')})", $response->json('message'));
+    }
+
+    #[DataProvider('whoBearsTheTax')]
+    public function test_unpaid_month_is_approved_without_a_journal_and_allows_the_final_settlement(bool $employerBearsTax): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-09-16', 'employer_bears_tax' => $employerBearsTax]);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+        $unpaidMonth = $this->generatePayroll($employee, '2083-05', customAmount: 0);
+
+        $this->approvePayroll($unpaidMonth);
+
+        $this->assertDatabaseHas('payroll_runs', [
+            'id' => $unpaidMonth->json('data.id'),
+            'status' => 'approved',
+            'total_gross_npr' => 0,
+            'journal_entry_id' => null,
+        ]);
+        $this->settle($employee, '2026-09-16');
+    }
+
+    public static function whoBearsTheTax(): array
+    {
+        return ['employee' => [false], 'employer' => [true]];
+    }
+
+    public function test_unpaid_employee_does_not_stop_the_payroll_of_the_others(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        $colleague = Employee::create(['employee_code' => 'EMP-OTHER', 'full_name' => 'Colleague', 'gender' => 'male', 'marital_status' => 'single']);
+        $this->createContract($colleague);
+        $period = FiscalPeriod::where('period_code', '2083-04')->firstOrFail();
+        $payrollRun = $this->api('POST', '/payroll-runs', [
+            'fiscal_period_id' => $period->id,
+            'run_date' => $period->end_date->toDateString(),
+            'custom_amounts' => [['employee_id' => $employee->id, 'amount_npr' => 0]],
+        ])->assertCreated();
+
+        $this->approvePayroll($payrollRun);
+
+        $journalEntryId = PayrollRun::findOrFail($payrollRun->json('data.id'))->journal_entry_id;
+        $this->assertSame(
+            ['5100' => '100000.00', '2300' => '-97500.00', '2310' => '-2500.00'],
+            $this->journalBalances($journalEntryId),
+        );
+    }
+
+    #[DataProvider('settlementPaymentModes')]
+    public function test_payroll_in_a_final_settlement_cannot_be_reversed(bool $paidAtOnce): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-09-16']);
+        $earlierMonth = $this->generatePayroll($employee, '2083-04');
+        $this->approvePayroll($earlierMonth);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+        $settlement = $this->settle($employee, '2026-09-16', $paidAtOnce
+            ? ['bank_account_id' => BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail()->id]
+            : []);
+
+        $response = $this->reversePayroll($earlierMonth)->assertUnprocessable();
+
+        $this->assertStringContainsString($settlement->json('data.settlement_number'), $response->json('message'));
+        $this->assertDatabaseHas('payroll_runs', ['id' => $earlierMonth->json('data.id'), 'status' => 'approved']);
+    }
+
+    public static function settlementPaymentModes(): array
+    {
+        return ['accrued only' => [false], 'paid at once' => [true]];
+    }
+
+    public function test_payroll_approved_after_the_final_settlement_can_be_reversed(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-08-16']);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+        $this->settle($employee, '2026-08-16');
+        $this->travel(1)->minutes();
+        $laterRun = $this->generatePayroll($employee, '2083-04');
+        $this->approvePayroll($laterRun);
+
+        $this->reversePayroll($laterRun)->assertOk();
     }
 
     public function test_final_settlement_does_not_accept_a_reversed_payroll_for_the_last_month(): void
@@ -380,10 +500,7 @@ class StatutoryTaxFiguresTest extends TestCase
         $employee = $this->createEmployeeWithContract(['end_date' => '2026-08-16']);
         $payrollRun = $this->generatePayroll($employee, '2083-04');
         $this->approvePayroll($payrollRun);
-        $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/reverse", [
-            'reversal_date' => '2026-08-16',
-            'reason' => 'Wrong amount',
-        ])->assertOk();
+        $this->reversePayroll($payrollRun)->assertOk();
 
         $this->requestSettlement($employee, '2026-08-16')->assertUnprocessable();
     }
@@ -743,7 +860,7 @@ class StatutoryTaxFiguresTest extends TestCase
             ->all();
     }
 
-    private function generatePayroll(Employee $employee, string $periodCode, bool $includeFestival = false): TestResponse
+    private function generatePayroll(Employee $employee, string $periodCode, bool $includeFestival = false, ?int $customAmount = null): TestResponse
     {
         $period = FiscalPeriod::where('period_code', $periodCode)->firstOrFail();
 
@@ -752,11 +869,20 @@ class StatutoryTaxFiguresTest extends TestCase
             'run_date' => $period->end_date->toDateString(),
             'employee_ids' => [$employee->id],
             'include_festival_allowance' => $includeFestival,
+            'custom_amounts' => $customAmount === null ? null : [['employee_id' => $employee->id, 'amount_npr' => $customAmount]],
         ])->assertCreated();
     }
 
     private function approvePayroll(TestResponse $payrollRun): void
     {
         $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/approve")->assertOk();
+    }
+
+    private function reversePayroll(TestResponse $payrollRun): TestResponse
+    {
+        return $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/reverse", [
+            'reversal_date' => $payrollRun->json('data.run_date'),
+            'reason' => 'Wrong amount',
+        ]);
     }
 }
