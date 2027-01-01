@@ -97,4 +97,14 @@ class JournalEntry extends Model
     {
         return $this->morphMany(Attachment::class, 'attachable');
     }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function poster(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by');
+    }
 }

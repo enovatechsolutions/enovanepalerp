@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Account;
+use App\Models\Client;
 use App\Models\FiscalPeriod;
 use App\Models\JournalEntry;
 use App\Models\User;
@@ -129,5 +130,50 @@ class Phase3JournalEngineTest extends TestCase
                 ],
             ])
             ->assertStatus(422);
+    }
+
+    public function test_journal_index_and_show_include_source_summary_and_item_details(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        $client = Client::create([
+            'code' => 'CL-JE-1',
+            'name' => 'Himalayan Tech Client',
+            'client_type' => 'domestic_b2b',
+            'pan_number' => '609876543',
+            'vat_number' => '609876543',
+            'country' => 'Nepal',
+            'currency_code' => 'NPR',
+        ]);
+
+        $invRes = $this->actingAs($accountant, 'sanctum')
+            ->postJson('/api/v1/sales-invoices', [
+                'client_id' => $client->id,
+                'invoice_date' => '2026-11-30',
+                'supply_type' => 'domestic_taxable',
+                'post_immediately' => true,
+                'items' => [
+                    ['description' => 'Annual Cloud Hosting Package', 'quantity' => 1, 'unit_price' => 50000],
+                ],
+            ])
+            ->assertStatus(201);
+
+        $jeId = $invRes->json('data.journal_entry_id');
+        $this->assertNotNull($jeId);
+
+        $this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/journal-entries')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $jeId)
+            ->assertJsonPath('data.0.source_summary.category', 'sales')
+            ->assertJsonPath('data.0.source_summary.source_label', 'Sales Invoice')
+            ->assertJsonPath('data.0.source_summary.party_name', 'Himalayan Tech Client')
+            ->assertJsonPath('data.0.source_summary.item_titles.0', 'Annual Cloud Hosting Package');
+
+        $this->actingAs($accountant, 'sanctum')
+            ->getJson("/api/v1/journal-entries/{$jeId}")
+            ->assertOk()
+            ->assertJsonPath('data.source_detail.kind', 'sales_invoice')
+            ->assertJsonPath('data.source_detail.items.0.description', 'Annual Cloud Hosting Package');
     }
 }
