@@ -5,7 +5,14 @@
 - **Host it yourself:** Free to use, change, and share under the [AGPL-3.0 license](#license). Start with the [Quick Start](#quick-start-local-development).
 - **Cloud version: available soon.** It is for companies that do not want to run their own server.
 
-> **Compliance Notice:** This application generates Nepal VAT registers (Schedules 7, 8, 9, and 10), IRD portal filing summaries, Annex 13 reconciliations, and payroll TDS/SSF calculations for internal accounting review and manual/authorized filing on the Inland Revenue Department (IRD) Taxpayer Portal. It is **not** an IRD-certified CBMS / e-billing system and does not submit returns automatically.
+> [!IMPORTANT]
+> **Enova ERP is not approved or certified by the Inland Revenue Department (IRD).** It is not a CBMS or e-billing system, and it does not send any return to the IRD. It keeps your records, calculates the figures, and shows you step by step how to enter them on the IRD Taxpayer Portal yourself. If the law requires your business to use IRD-approved billing software, do not issue your invoices with this application. Have an accountant check your figures before you file.
+
+## Why This Project Exists
+
+I made Enova ERP as a hobby project, for my own use. I am sharing it as open source because it might help other people too.
+
+It is for startups and small offices that want to keep their records in one place: sales, purchases, salaries, expenses, and taxes. When it is time to file VAT and TDS, the built-in guide takes you through the IRD portal step by step.
 
 ![Dashboard with cash, revenue, receivables, profit, payables and the VAT of the month](.github/screenshots/dashboard.png)
 
@@ -45,6 +52,7 @@ The screenshots show the demo company with invented figures.
   - **Schedule 7 (VAT Account Ledger)**, **Schedule 8 (Purchase Register)**, **Schedule 9 (Sales Register)**, and **Schedule 10 (VAT Return)** with finalization & settlement journal posting.
 - **IRD Portal Filing Sheet** (`/ird-filing`):
   - Auditor-ready single-screen summary matching IRD portal sections: VAT Return box values, Monthly e-TDS return breakdown (party PAN, gross, TDS, section code, deposit status), Annual Income Tax Sec 94 advance tax installments (`40%` Poush / `70%` Chaitra / `100%` Ashadh), and Annex 13 high-value party threshold check (NPR 100,000+ counterparties).
+- **Filing Guide** (`/ird-filing`, **How to File & Tax Rates**): Step-by-step instructions for the monthly VAT return, e-TDS, tax on foreign vendors, advance tax, and the annual D-03 with Annex 13.
 - **Financial Statements & Compliance** (`/financial-reports`): Trial Balance, Profit & Loss, Balance Sheet, Cash Flow, Annex 13, and Sec 94 Advance Tax tracking (`1250` Advance Income Tax Receivable).
 
 ### 4. Nepal Payroll, Attendance & Statutory Deposits
