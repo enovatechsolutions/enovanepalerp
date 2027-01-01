@@ -10,6 +10,7 @@ use App\Services\PaymentService;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use LogicException;
 
@@ -19,12 +20,25 @@ class PaymentController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = Payment::with(['client:id,code,name', 'vendor:id,code,name', 'bankAccount:id,account_name,currency_code', 'allocations', 'journalEntry:id,entry_number', 'attachments'])
+        $query = Payment::with([
+            'client:id,code,name',
+            'vendor:id,code,name',
+            'bankAccount:id,account_name,currency_code',
+            'allocations.allocatable',
+            'journalEntry:id,entry_number',
+            'attachments',
+        ])
             ->orderByDesc('payment_date')
             ->orderByDesc('id');
 
         if ($request->filled('direction')) {
             $query->where('direction', $request->string('direction')->toString());
+        }
+        if ($request->filled('payment_method')) {
+            $query->where('payment_method', $request->string('payment_method')->toString());
+        }
+        if ($request->filled('cheque_status')) {
+            $query->where('cheque_status', $request->string('cheque_status')->toString());
         }
 
         return response()->json(['data' => $query->get()]);
@@ -32,10 +46,10 @@ class PaymentController extends Controller
 
     public function storeReceipt(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'client_id' => ['required', 'integer', 'exists:clients,id'],
             'bank_account_id' => ['required', 'integer', 'exists:bank_accounts,id'],
-            'payment_date' => ['required', 'date'],
+            'payment_date' => [Rule::requiredIf(fn (): bool => $request->input('payment_method') !== 'cheque'), 'nullable', 'date'],
             'payment_method' => ['nullable', 'in:bank_transfer,cheque,cash,connectips,wire'],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'currency_code' => ['nullable', 'string', 'size:3', 'exists:currencies,code'],
@@ -46,7 +60,7 @@ class PaymentController extends Controller
             'allocations.*.cash_amount' => ['required', 'numeric', 'min:0'],
             'allocations.*.tds_amount' => ['nullable', 'numeric', 'min:0'],
             'allocations.*.tds_category_id' => ['nullable', 'integer', 'exists:tds_categories,id'],
-        ]);
+        ], $this->chequeValidationRules($request)));
 
         try {
             $payment = $this->paymentService->recordClientReceipt($validated);
@@ -59,10 +73,10 @@ class PaymentController extends Controller
 
     public function storeDisbursement(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
             'bank_account_id' => ['required', 'integer', 'exists:bank_accounts,id'],
-            'payment_date' => ['required', 'date'],
+            'payment_date' => [Rule::requiredIf(fn (): bool => $request->input('payment_method') !== 'cheque'), 'nullable', 'date'],
             'payment_method' => ['nullable', 'in:bank_transfer,cheque,cash,connectips,wire'],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'currency_code' => ['nullable', 'string', 'size:3', 'exists:currencies,code'],
@@ -71,12 +85,13 @@ class PaymentController extends Controller
             'allocations' => ['required', 'array', 'min:1'],
             'allocations.*.purchase_invoice_id' => ['required', 'integer', 'exists:purchase_invoices,id'],
             'allocations.*.cash_amount' => ['required', 'numeric', 'gt:0'],
-        ]);
+        ], $this->chequeValidationRules($request)));
 
         try {
             $payment = $this->paymentService->recordVendorPayment($validated);
             $bank = BankAccount::find($validated['bank_account_id']);
-            $isCashOverLimit = (($bank && $bank->is_cash) || (($validated['payment_method'] ?? 'bank_transfer') === 'cash'))
+            $isCashOverLimit = $payment->status === Payment::STATUS_POSTED
+                && (($bank && $bank->is_cash) || (($validated['payment_method'] ?? 'bank_transfer') === 'cash'))
                 && Money::gt((string) $payment->base_net_cash_npr, '25000');
 
             return response()->json([
@@ -85,6 +100,44 @@ class PaymentController extends Controller
                     ? 'IRD Sec 21 Warning: Single cash payments above NPR 25,000 may be disallowed for income tax deduction. Prefer Bank Transfer, Cheque, or ConnectIPS.'
                     : null,
             ], 201);
+        } catch (InvalidArgumentException|LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function clearCheque(Request $request, Payment $payment): JsonResponse
+    {
+        $validated = $request->validate([
+            'cleared_date' => ['required', 'date'],
+            'bank_account_id' => ['nullable', 'integer', 'exists:bank_accounts,id'],
+            'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        try {
+            $cleared = $this->paymentService->clearCheque($payment, $validated);
+
+            return response()->json(['data' => $cleared]);
+        } catch (InvalidArgumentException|LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function bounceCheque(Request $request, Payment $payment): JsonResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:255'],
+            'bounce_date' => ['nullable', 'date'],
+        ]);
+
+        try {
+            $bounced = $this->paymentService->markChequeBounced(
+                $payment,
+                $validated['reason'],
+                $validated['bounce_date'] ?? null,
+            );
+
+            return response()->json(['data' => $bounced]);
         } catch (InvalidArgumentException|LogicException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -164,5 +217,28 @@ class PaymentController extends Controller
         } catch (InvalidArgumentException|LogicException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    private function chequeValidationRules(Request $request): array
+    {
+        return [
+            'cheque_number' => ['required_if:payment_method,cheque', 'nullable', 'string', 'max:60'],
+            'cheque_bank_name' => ['nullable', 'string', 'max:120'],
+            'cheque_date' => ['required_if:payment_method,cheque', 'nullable', 'date'],
+            'cheque_received_date' => ['required_if:payment_method,cheque', 'nullable', 'date'],
+            'cheque_cleared_date' => [
+                Rule::requiredIf(
+                    fn (): bool => $request->input('payment_method') === 'cheque'
+                        && $request->input('cheque_status', 'cleared') === 'cleared'
+                        && ! $request->filled('payment_date')
+                ),
+                'nullable',
+                'date',
+            ],
+            'cheque_status' => ['nullable', 'in:pending,cleared'],
+        ];
     }
 }

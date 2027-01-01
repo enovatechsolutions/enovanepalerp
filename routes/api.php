@@ -127,6 +127,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/payments', [PaymentController::class, 'index'])->middleware('permission:payments.view');
         Route::post('/payments/receipts', [PaymentController::class, 'storeReceipt'])->middleware('permission:payments.post');
         Route::post('/payments/disbursements', [PaymentController::class, 'storeDisbursement'])->middleware('permission:payments.post');
+        Route::post('/payments/{payment}/clear-cheque', [PaymentController::class, 'clearCheque'])->middleware('permission:payments.post');
+        Route::post('/payments/{payment}/bounce-cheque', [PaymentController::class, 'bounceCheque'])->middleware('permission:payments.reverse|payments.post');
         Route::post('/bank-transfers', [PaymentController::class, 'bankTransfer'])->middleware('permission:payments.post');
 
         Route::get('/tds-entries', [PaymentController::class, 'tdsEntries'])->middleware('permission:tds.view');

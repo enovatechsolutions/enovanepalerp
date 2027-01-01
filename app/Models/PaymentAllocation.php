@@ -14,6 +14,7 @@ class PaymentAllocation extends Model
         'allocatable_id',
         'cash_allocated_amount',
         'tds_allocated_amount',
+        'tds_category_id',
         'total_settled_amount',
         'base_settled_at_doc_rate_npr',
         'fx_gain_loss_npr',

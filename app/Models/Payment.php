@@ -14,6 +14,20 @@ class Payment extends Model
 
     public const DIRECTION_DISBURSEMENT = 'disbursement';
 
+    public const STATUS_PENDING_CLEARANCE = 'pending_clearance';
+
+    public const STATUS_POSTED = 'posted';
+
+    public const STATUS_BOUNCED = 'bounced';
+
+    public const STATUS_REVERSED = 'reversed';
+
+    public const CHEQUE_PENDING = 'pending';
+
+    public const CHEQUE_CLEARED = 'cleared';
+
+    public const CHEQUE_BOUNCED = 'bounced';
+
     protected $fillable = [
         'payment_number',
         'direction',
@@ -25,6 +39,16 @@ class Payment extends Model
         'vat_period',
         'payment_method',
         'reference_no',
+        'cheque_number',
+        'cheque_bank_name',
+        'cheque_date',
+        'cheque_bs_date',
+        'cheque_received_date',
+        'cheque_received_bs_date',
+        'cheque_cleared_date',
+        'cheque_cleared_bs_date',
+        'cheque_status',
+        'cheque_bounce_reason',
         'currency_code',
         'exchange_rate',
         'gross_settled_amount',
@@ -43,6 +67,9 @@ class Payment extends Model
     {
         return [
             'payment_date' => 'date:Y-m-d',
+            'cheque_date' => 'date:Y-m-d',
+            'cheque_received_date' => 'date:Y-m-d',
+            'cheque_cleared_date' => 'date:Y-m-d',
             'exchange_rate' => 'decimal:8',
             'gross_settled_amount' => 'decimal:4',
             'tds_amount' => 'decimal:4',
@@ -55,7 +82,7 @@ class Payment extends Model
 
     protected static function booted(): void
     {
-        static::deleting(function (self $payment) {
+        static::deleting(function (self $payment): void {
             if ($payment->status !== 'draft') {
                 throw new LogicException('Posted payments cannot be deleted; use reversal instead.');
             }
