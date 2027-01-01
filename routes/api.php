@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\PayrollController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\PublicInvitationController;
+use App\Http\Controllers\Api\V1\PublicSignupController;
 use App\Http\Controllers\Api\V1\PurchaseController;
 use App\Http\Controllers\Api\V1\SalesController;
 use App\Http\Controllers\Api\V1\TaxRateController;
@@ -33,6 +34,7 @@ use App\Http\Controllers\Api\V1\TdsCategoryController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\VatReportController;
 use App\Http\Controllers\Api\V1\VendorController;
+use App\Services\SignupService;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -49,6 +51,11 @@ Route::prefix('v1')->group(function () {
     // Invitations to join a company, opened from a link
     Route::get('/public/invitations/{token}', [PublicInvitationController::class, 'show'])->middleware('throttle:30,1,invitation-show');
     Route::post('/public/invitations/{token}/accept', [PublicInvitationController::class, 'accept'])->middleware('throttle:10,1,invitation-accept');
+
+    // Signing up: an email is confirmed first, then its owner creates a login and a company
+    Route::post('/public/signup', [PublicSignupController::class, 'store'])->middleware('throttle:5,1,signup-request');
+    Route::get('/public/signup/confirm', [PublicSignupController::class, 'show'])->middleware('throttle:30,1,signup-show')->name(SignupService::CONFIRM_ROUTE);
+    Route::post('/public/signup/confirm', [PublicSignupController::class, 'confirm'])->middleware('throttle:10,1,signup-confirm');
 
     // Signed in, no company needed
     Route::middleware('auth:sanctum')->group(function () {

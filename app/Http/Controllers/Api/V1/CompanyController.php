@@ -37,11 +37,7 @@ class CompanyController extends Controller
         abort_unless(config('companies.allow_creation'), 403, 'Only the server operator can create a company.');
 
         $validated = $request->validate([
-            'company_name' => ['required', 'string', 'max:200'],
-            'legal_name' => ['nullable', 'string', 'max:200'],
-            'pan_number' => ['nullable', 'regex:/^\d{9}$/'],
-            'city' => ['required', 'string', 'max:100'],
-            'province' => ['required', 'string', 'max:100'],
+            ...CompanyProvisioner::PROFILE_RULES,
             'current_password' => ['required', 'string'],
             'new_password' => ['required', ...PasswordCheck::NEW_PASSWORD_RULES, 'confirmed'],
         ]);
@@ -59,7 +55,7 @@ class CompanyController extends Controller
             $token = null;
 
             $company = $this->provisioner->create(
-                Arr::only($validated, ['company_name', 'legal_name', 'pan_number', 'city', 'province']),
+                Arr::only($validated, array_keys(CompanyProvisioner::PROFILE_RULES)),
                 function (Company $company) use ($person, $passwordHash, &$token): void {
                     $token = $this->memberships->joinWithNewPassword($person, $company, Role::where('slug', 'admin')->pluck('id')->all(), $passwordHash);
                 },

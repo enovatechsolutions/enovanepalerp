@@ -17,4 +17,17 @@ return [
 
     'max_per_user' => (int) env('COMPANY_CREATION_LIMIT', 5),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Signing Up
+    |--------------------------------------------------------------------------
+    |
+    | Anybody who can open the app can create a login and a company, after
+    | confirming their email address, unless this is turned off. It needs a
+    | mailer that sends real emails. The two settings above do not apply.
+    |
+    */
+
+    'allow_signup' => (bool) env('COMPANY_SIGNUP_ENABLED', true),
+
 ];

@@ -83,6 +83,12 @@ export interface PublicInvitation {
     expires_at: string;
 }
 
+/** What the link in a signup email proves. */
+export interface ConfirmedSignup {
+    email: string;
+    has_login: boolean;
+}
+
 export interface FiscalPeriod {
     id: number;
     fiscal_year_id: number;

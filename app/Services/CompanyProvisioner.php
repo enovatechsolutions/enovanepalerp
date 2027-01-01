@@ -15,6 +15,15 @@ use InvalidArgumentException;
  */
 class CompanyProvisioner
 {
+    /** For every form in which somebody describes a new company. */
+    public const PROFILE_RULES = [
+        'company_name' => ['required', 'string', 'max:200'],
+        'legal_name' => ['nullable', 'string', 'max:200'],
+        'pan_number' => ['nullable', 'regex:/^\d{9}$/'],
+        'city' => ['required', 'string', 'max:100'],
+        'province' => ['required', 'string', 'max:100'],
+    ];
+
     public function __construct(
         private readonly CompanyContext $context,
         private readonly CompanyDefaultsSeeder $defaults,

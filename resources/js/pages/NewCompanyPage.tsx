@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
+import { CompanyProfileFields, EMPTY_COMPANY_PROFILE } from '../components/CompanyProfileFields';
 import {
     EMPTY_REPLACE_PASSWORD,
     ReplacePasswordFields,
@@ -11,17 +12,9 @@ import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError } from '../lib/api';
 import { SignedInSession } from '../types';
 
-const COMPANY_FIELDS = [
-    { key: 'company_name', label: 'Company Display Name *', placeholder: 'e.g. Himal Traders', required: true },
-    { key: 'legal_name', label: 'Legal Registered Name', placeholder: 'e.g. Himal Traders Pvt. Ltd.', required: false },
-    { key: 'pan_number', label: 'PAN Number (9 digits)', placeholder: '9 digits', required: false },
-    { key: 'city', label: 'City *', placeholder: 'e.g. Pokhara', required: true },
-    { key: 'province', label: 'Province *', placeholder: 'e.g. Gandaki', required: true },
-] as const;
-
 export function NewCompanyPage() {
     const { user, company, canCreateCompany, enterCompany } = useAuth();
-    const [form, setForm] = useState({ company_name: '', legal_name: '', pan_number: '', city: '', province: '' });
+    const [form, setForm] = useState(EMPTY_COMPANY_PROFILE);
     const [passwords, setPasswords] = useState(EMPTY_REPLACE_PASSWORD);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -69,21 +62,7 @@ export function NewCompanyPage() {
                         {error}
                     </div>
                 )}
-                {COMPANY_FIELDS.map((field) => (
-                    <div key={field.key}>
-                        <label className="field-label" htmlFor={`new-company-${field.key}`}>
-                            {field.label}
-                        </label>
-                        <input
-                            id={`new-company-${field.key}`}
-                            required={field.required}
-                            placeholder={field.placeholder}
-                            value={form[field.key]}
-                            onChange={(e) => setForm({ ...form, [field.key]: e.target.value })}
-                            className={`input w-full ${field.key === 'pan_number' ? 'font-mono' : ''}`}
-                        />
-                    </div>
-                ))}
+                <CompanyProfileFields values={form} onChange={setForm} />
 
                 <div className="pt-4 border-t space-y-4" style={{ borderColor: 'var(--line)' }}>
                     <p className="text-sm" style={{ color: 'var(--ink-2)' }}>

@@ -4,10 +4,12 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
 import { StartMessage } from './components/StartShell';
 import { ChooseCompanyPage } from './pages/ChooseCompanyPage';
+import { ConfirmSignupPage } from './pages/ConfirmSignupPage';
 import { InvitationPage } from './pages/InvitationPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewCompanyPage } from './pages/NewCompanyPage';
 import { SessionErrorPage } from './pages/SessionErrorPage';
+import { SignupPage } from './pages/SignupPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { CompanySettingsPage } from './pages/CompanySettingsPage';
 import { FiscalYearsPage } from './pages/FiscalYearsPage';
@@ -68,6 +70,8 @@ export function App() {
             <BrowserRouter>
                 <Routes>
                     <Route path="/login" element={<LoginPage />} />
+                    <Route path="/signup" element={<SignupPage />} />
+                    <Route path="/signup/confirm" element={<ConfirmSignupPage />} />
                     <Route path="/shared-bill/:token" element={<SharedBillPublicPage />} />
                     <Route path="/invitation/:token" element={<InvitationPage />} />
                     <Route

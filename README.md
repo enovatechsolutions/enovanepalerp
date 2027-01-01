@@ -50,6 +50,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 - **Separate books**: Every company has its own accounts, records, numbering, tax rates, roles, files, and audit log. The database connection limits every query to the selected company, refuses SQL that leaves this filter out, and foreign keys refuse links between companies.
 - **One login, several companies**: A person can belong to more than one company, with different roles in each, and changes company in the sidebar.
 - **People** (`/users`): A company administrator creates logins for new people. Somebody who already has a login receives an invitation link and must accept it.
+- **Signing up** (`/signup`): Anybody can confirm their email address and create a login with a new company, unless the server operator turns this off.
 
 ### 6. Security, RBAC, Attachments & Audit Trail
 - **Authentication & Password Management**: Laravel Sanctum API tokens with configurable expiration (`SANCTUM_EXPIRATION_MINUTES`, default `480` minutes), login rate limiting per address (`throttle:10,1`) and per account (10 attempts in 15 minutes), sign-out of other devices when a password changes or an account is deactivated, self-service **Change My Password** modal (`POST /api/v1/auth/change-password`), and admin **Reset Password** UI on `/users`.
@@ -175,6 +176,8 @@ Visit `http://localhost:8000` in your browser.
 | `php artisan user:change-email <email> <new-email>` | Change the email of a login |
 
 Signed-in people can create companies in the app only when `COMPANY_CREATION_ENABLED=true`. `COMPANY_CREATION_LIMIT` sets how many companies one person can create.
+
+People without a login can sign up unless `COMPANY_SIGNUP_ENABLED=false`. They enter their email at `/signup`, open the link they receive, and then choose a password and describe their company. The link works for 24 hours. Nothing is stored before it is opened. Signing up needs a real `MAIL_MAILER` and the right `APP_URL`, because the link starts with it. In development, the `log` mailer writes the link to `storage/logs/laravel.log`.
 
 An administrator can change the name, email, and password only of somebody who belongs to no other company. Use the two `user:` commands for anybody else.
 

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { StartMessage, StartShell } from '../components/StartShell';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 import { localPath } from '../lib/links';
+import { signupIsOpen } from '../lib/signup';
 
 export function LoginPage() {
     const { user, loading, login } = useAuth();
@@ -84,6 +85,11 @@ export function LoginPage() {
                 <button type="submit" disabled={submitting} className="btn btn--primary w-full mt-2">
                     {submitting ? 'Signing in…' : 'Sign In'}
                 </button>
+                {signupIsOpen && (
+                    <Link to="/signup" className="btn w-full">
+                        Create an Account for a New Company
+                    </Link>
+                )}
             </form>
         </StartShell>
     );
