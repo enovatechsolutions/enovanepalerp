@@ -4,7 +4,7 @@ import { Link, Navigate } from 'react-router-dom';
 import { StartMessage, StartShell } from '../components/StartShell';
 import { useAuth } from '../context/AuthContext';
 import { ApiError, publicRequest } from '../lib/api';
-import { signupIsOpen } from '../lib/signup';
+import { cloudTrialDays, signupIsOpen } from '../lib/signup';
 
 export function SignupPage() {
     const { user, loading } = useAuth();
@@ -60,6 +60,11 @@ export function SignupPage() {
             subtitle="For a new company. You become its administrator."
         >
             <form onSubmit={handleSubmit} className="space-y-4">
+                {cloudTrialDays !== null && (
+                    <p className="text-sm" style={{ color: 'var(--ink-2)' }}>
+                        We check each new company first. Then you can use everything for {cloudTrialDays} days for free.
+                    </p>
+                )}
                 {error && (
                     <div role="alert" className="alert alert--bad">
                         {error}

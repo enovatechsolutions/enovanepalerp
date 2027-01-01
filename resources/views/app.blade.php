@@ -8,6 +8,9 @@
     @if (config('companies.allow_signup'))
         <meta name="company-signup" content="open">
     @endif
+    @if (config('cloud.enabled'))
+        <meta name="cloud-trial-days" content="{{ config('cloud.trial_days') }}">
+    @endif
     <title>{{ config('app.name') }}</title>
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="preconnect" href="https://fonts.googleapis.com">

@@ -24,6 +24,9 @@ final class CentralTables
         'company_user',
         'company_invitations',
         'bill_share_links',
+        'company_plans',
+        'plan_payments',
+        'cloud_settings',
     ];
 
     public static function includes(string $table): bool

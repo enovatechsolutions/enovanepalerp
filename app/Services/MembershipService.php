@@ -278,12 +278,29 @@ class MembershipService
     }
 
     /**
+     * People who may do everything in the company, and who hear from the operator of the server.
+     *
+     * @return Collection<int, User>
+     */
+    public function holdersOfTheAdminRole(Company $company): Collection
+    {
+        return $this->context->run($company, fn (): Collection => User::query()
+            ->where('is_active', true)
+            ->whereHas('memberships', fn (Builder $query) => $query->where('company_id', $company->id)->where('is_active', true))
+            ->whereHas('roles', fn (Builder $query) => $query->where('slug', 'admin'))
+            ->orderBy('id')
+            ->get());
+    }
+
+    /**
      * Former companies count too: a person who left one can be let in again there, and would then
-     * enter it with a password that this administrator chose.
+     * enter it with a password that this administrator chose. The same would open all companies
+     * of a cloud server with the login of its operator.
      */
     public function canManageLogin(Company $company, User $person): bool
     {
-        return ! $person->memberships()->where('company_id', '!=', $company->id)->exists();
+        return ! $person->is_operator
+            && ! $person->memberships()->where('company_id', '!=', $company->id)->exists();
     }
 
     /**

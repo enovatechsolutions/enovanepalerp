@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsureBooksOpen;
+use App\Http\Middleware\EnsureOperator;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\ResolveCompany;
 use App\Models\BillShareLink;
@@ -20,7 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
+            'books' => EnsureBooksOpen::class,
             'company' => ResolveCompany::class,
+            'operator' => EnsureOperator::class,
             'permission' => EnsurePermission::class,
         ]);
 

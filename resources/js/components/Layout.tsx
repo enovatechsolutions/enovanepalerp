@@ -8,6 +8,7 @@ import {
     ChevronRight,
     CircleUser,
     Clock,
+    CreditCard,
     FileCheck2,
     FileSpreadsheet,
     FileUp,
@@ -25,6 +26,7 @@ import {
     Receipt,
     Scale,
     Search,
+    Server,
     ShieldCheck,
     ShoppingBag,
     Sun,
@@ -47,12 +49,15 @@ import { usePageTitle } from '../lib/usePageTitle';
 import { AccountDialog } from './AccountDialog';
 import { CompanySwitcher } from './CompanySwitcher';
 import { LinkedCompanyNotice } from './LinkedCompanyNotice';
+import { PlanNotice } from './PlanNotice';
 
 interface NavItem {
     to: string;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     permission?: string;
+    /** Pages of a cloud server: for an administrator whose company has a plan, or for the operator. */
+    cloud?: 'plan' | 'operator';
 }
 
 const navGroups: { title: string; items: NavItem[] }[] = [
@@ -106,6 +111,8 @@ const navGroups: { title: string; items: NavItem[] }[] = [
             { to: '/tax-config', label: 'VAT & TDS Rates', icon: Percent, permission: 'taxes.view' },
             { to: '/users', label: 'Users & Roles', icon: ShieldCheck, permission: 'users.view' },
             { to: '/audit-logs', label: 'Audit Logs', icon: ShieldCheck, permission: 'audit_logs.view' },
+            { to: '/billing', label: 'Billing', icon: CreditCard, cloud: 'plan' },
+            { to: '/operator', label: 'Cloud Operator', icon: Server, cloud: 'operator' },
         ],
     },
 ];
@@ -119,7 +126,7 @@ function elapsedPercent(startDate: string, endDate: string): number {
 }
 
 export function Layout() {
-    const { user, company, logout, hasPermission } = useAuth();
+    const { user, company, logout, hasPermission, isAdmin, isOperator } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
 
@@ -149,14 +156,20 @@ export function Layout() {
     const cmdScrimRef = useRef<HTMLDivElement>(null);
     const prevIdxRef = useRef<number>(0);
 
+    const canOpen = (item: NavItem): boolean => {
+        if (item.cloud === 'operator') return isOperator;
+        if (item.cloud === 'plan') return isAdmin && Boolean(company?.plan);
+        return !item.permission || hasPermission(item.permission);
+    };
+
     const flatItems = useMemo(
         () =>
             navGroups.flatMap((g) =>
                 g.items
-                    .filter((it) => !it.permission || hasPermission(it.permission))
+                    .filter(canOpen)
                     .map((it) => ({ ...it, group: g.title }))
             ),
-        [user]
+        [user, company, isOperator]
     );
 
     const todayAd = new Date().toISOString().slice(0, 10);
@@ -332,7 +345,7 @@ export function Layout() {
                         <div ref={pillRef} className="snav__pill" />
                         <div className="space-y-4">
                             {navGroups.map((group) => {
-                                const visible = group.items.filter((item) => !item.permission || hasPermission(item.permission));
+                                const visible = group.items.filter(canOpen);
                                 if (visible.length === 0) return null;
                                 return (
                                     <div key={group.title}>
@@ -474,6 +487,7 @@ export function Layout() {
 
                 <main id="main-content" className="content">
                     <LinkedCompanyNotice />
+                    <PlanNotice />
                     <div ref={pageRef}>
                         <Outlet />
                     </div>

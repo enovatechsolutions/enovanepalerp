@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
+import { AcceptTermsField } from '../components/AcceptTermsField';
 import { CompanyProfileFields, EMPTY_COMPANY_PROFILE } from '../components/CompanyProfileFields';
 import {
     EMPTY_REPLACE_PASSWORD,
@@ -15,6 +16,7 @@ import { SignedInSession } from '../types';
 export function NewCompanyPage() {
     const { user, company, canCreateCompany, enterCompany } = useAuth();
     const [form, setForm] = useState(EMPTY_COMPANY_PROFILE);
+    const [acceptTerms, setAcceptTerms] = useState(false);
     const [passwords, setPasswords] = useState(EMPTY_REPLACE_PASSWORD);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -38,6 +40,7 @@ export function NewCompanyPage() {
                         ...form,
                         legal_name: form.legal_name || null,
                         pan_number: form.pan_number || null,
+                        accept_terms: acceptTerms,
                         current_password: passwords.current,
                         new_password: passwords.next,
                         new_password_confirmation: passwords.confirm,
@@ -72,6 +75,7 @@ export function NewCompanyPage() {
                     </p>
                     <ReplacePasswordFields email={user.email} values={passwords} onChange={setPasswords} />
                 </div>
+                <AcceptTermsField checked={acceptTerms} onChange={setAcceptTerms} />
 
                 <button type="submit" disabled={saving} className="btn btn--primary w-full mt-2">
                     {saving ? 'Creating…' : 'Create Company'}

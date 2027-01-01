@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * One company of this installation. Outside the server it is known only by its ulid.
@@ -66,5 +67,18 @@ class Company extends Model
     public function invitations(): HasMany
     {
         return $this->hasMany(CompanyInvitation::class);
+    }
+
+    /**
+     * Ask CloudPlan for it instead: a plan counts only while the server runs as a cloud service.
+     */
+    public function plan(): HasOne
+    {
+        return $this->hasOne(CompanyPlan::class);
+    }
+
+    public function planPayments(): HasMany
+    {
+        return $this->hasMany(PlanPayment::class);
     }
 }

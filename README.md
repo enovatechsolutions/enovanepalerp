@@ -216,6 +216,32 @@ SEED_ACCOUNTS_PASSWORD=your-strong-accounts-password
 
 ---
 
+## Running a Paid Cloud Server
+
+Skip this section when you host Enova ERP for your own companies. Nothing in it applies while `CLOUD_ENABLED=false`, which is the default.
+
+With `CLOUD_ENABLED=true`, other companies can use your server and pay you for it:
+
+1. A new company waits until you approve or refuse it. You get an email for each one.
+2. An approved company can use everything for 30 days for free. Its administrators get an email 7 days and 1 day before the end.
+3. To continue, an administrator transfers the price to your bank account and uploads the deposit slip under **Billing**. You check that the money arrived, then approve the slip. That moves the end date by one month or one year.
+4. After the end date, people can still sign in, read, and export everything, but not add or change records. Nothing is deleted.
+
+To set it up:
+
+1. Set `CLOUD_ENABLED=true`, a real `MAIL_MAILER`, and the right `APP_URL`. Then run `php artisan config:cache`.
+2. Make your own login the operator with `php artisan cloud:operator <email>`. Add `--remove` to take the right away. This command is the only way to give it.
+3. Sign in again and open **Cloud Operator** > **Payment Details**. Enter your company name, contact email, prices, bank account, and QR code.
+4. Have a lawyer check the texts at `/terms` and `/privacy`. They are drafts, in `resources/views/legal`. Everybody who creates a company must accept them.
+5. Check that the cron entry for `schedule:run` works. It sends the reminders at 09:00 Nepal time.
+6. Check that your host makes a daily backup of the database and of `storage/app/private`, and restore one as a test.
+
+The operator page shows the name, PAN, city, administrators, end date, and deposit slips of each company. It never shows their books.
+
+Companies from before you turned this on never get an end date. The same is true for companies made with `php artisan company:create`. Turning `CLOUD_ENABLED` off again opens every company to its people, also those that wait or have ended.
+
+---
+
 ## Testing & Verification
 
 Run the PHPUnit feature test suite (runs against `enova_accounting_test` via `phpunit.xml` with `RefreshDatabase`):
@@ -261,7 +287,7 @@ Before deploying to a live server:
    php artisan route:cache
    php artisan view:cache
    ```
-4. **Scheduler**: Run `php artisan schedule:run` every minute with cron. It sends the IRD filing reminders. No queue worker is needed.
+4. **Scheduler**: Run `php artisan schedule:run` every minute with cron. It sends the IRD filing reminders, and the payment reminders of a [paid cloud server](#running-a-paid-cloud-server). No queue worker is needed.
 5. **HTTPS & Backups**:
    - Terminate TLS (HTTPS) in front of Laravel (Nginx/Caddy).
    - Schedule automated daily `mysqldump --single-transaction` backups of MySQL and encrypted backups of `storage/app/private` (uploaded voucher/tax attachments).

@@ -187,10 +187,14 @@ export async function publicRequest<T>(path: string, options: RequestInit = {}):
     return (await response.json().catch(() => ({}))) as T;
 }
 
-export async function fetchAttachment(attachmentId: number, action: 'view' | 'download'): Promise<Blob> {
-    const response = await signedInFetch(`/attachments/${attachmentId}/${action}`);
+export async function fetchFile(path: string): Promise<Blob> {
+    const response = await signedInFetch(path);
 
     return response.blob();
+}
+
+export function fetchAttachment(attachmentId: number, action: 'view' | 'download'): Promise<Blob> {
+    return fetchFile(`/attachments/${attachmentId}/${action}`);
 }
 
 export async function downloadAttachment(attachmentId: number, fileName: string): Promise<void> {

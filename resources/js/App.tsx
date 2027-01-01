@@ -8,6 +8,7 @@ import { ConfirmSignupPage } from './pages/ConfirmSignupPage';
 import { InvitationPage } from './pages/InvitationPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewCompanyPage } from './pages/NewCompanyPage';
+import { PlanClosedPage } from './pages/PlanClosedPage';
 import { SessionErrorPage } from './pages/SessionErrorPage';
 import { SignupPage } from './pages/SignupPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -33,6 +34,8 @@ import { FixedAssetsPage } from './pages/FixedAssetsPage';
 import { VatReportsPage } from './pages/VatReportsPage';
 import { FinancialReportsPage } from './pages/FinancialReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { BillingPage } from './pages/BillingPage';
+import { OperatorPage } from './pages/OperatorPage';
 import { BillsArchivePage } from './pages/BillsArchivePage';
 import { SharedBillPublicPage } from './pages/SharedBillPublicPage';
 
@@ -60,6 +63,9 @@ function ProtectedRoute({ children, needsCompany = true }: ProtectedRouteProps) 
     }
     if (needsCompany && !company) {
         return <Navigate to="/choose-company" replace state={{ from: wantedPath }} />;
+    }
+    if (needsCompany && (company?.plan?.state === 'waiting' || company?.plan?.state === 'refused')) {
+        return <PlanClosedPage />;
     }
     return <>{children}</>;
 }
@@ -122,6 +128,8 @@ export function App() {
                         <Route path="attendance" element={<AttendancePage />} />
                         <Route path="payroll" element={<PayrollPage />} />
                         <Route path="audit-logs" element={<AuditLogsPage />} />
+                        <Route path="billing" element={<BillingPage />} />
+                        <Route path="operator" element={<OperatorPage />} />
                     </Route>
                 </Routes>
             </BrowserRouter>

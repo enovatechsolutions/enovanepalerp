@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\Role;
 use App\Services\AuditLogger;
+use App\Services\CloudPlan;
 use App\Services\CompanyAccess;
 use App\Services\CompanyProvisioner;
 use App\Services\MembershipService;
@@ -21,6 +22,7 @@ class CompanyController extends Controller
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly CloudPlan $cloudPlan,
         private readonly CompanyAccess $access,
         private readonly CompanyProvisioner $provisioner,
         private readonly MembershipService $memberships,
@@ -38,6 +40,7 @@ class CompanyController extends Controller
 
         $validated = $request->validate([
             ...CompanyProvisioner::PROFILE_RULES,
+            ...$this->cloudPlan->termsRules(),
             'current_password' => ['required', 'string'],
             'new_password' => ['required', ...PasswordCheck::NEW_PASSWORD_RULES, 'confirmed'],
         ]);
@@ -58,6 +61,7 @@ class CompanyController extends Controller
                 Arr::only($validated, array_keys(CompanyProvisioner::PROFILE_RULES)),
                 function (Company $company) use ($person, $passwordHash, &$token): void {
                     $token = $this->memberships->joinWithNewPassword($person, $company, Role::where('slug', 'admin')->pluck('id')->all(), $passwordHash);
+                    $this->cloudPlan->start($company, $person);
                 },
             );
 

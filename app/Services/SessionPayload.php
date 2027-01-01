@@ -18,10 +18,11 @@ class SessionPayload
     public function __construct(
         private readonly CompanyContext $context,
         private readonly CompanyAccess $access,
+        private readonly CloudPlan $cloudPlan,
     ) {}
 
     /**
-     * @return array{user: array<string, mixed>, company: array<string, mixed>|null, companies: array<int, array{id: string, name: string, designation: ?string}>, can_create_company: bool}
+     * @return array{user: array<string, mixed>, company: array<string, mixed>|null, companies: array<int, array{id: string, name: string, designation: ?string}>, can_create_company: bool, is_operator: bool}
      */
     public function for(User $user, ?Company $company): array
     {
@@ -50,6 +51,7 @@ class SessionPayload
                 'designation' => $company->pivot->designation,
             ])->all(),
             'can_create_company' => $this->access->canCreateCompany($user),
+            'is_operator' => $this->cloudPlan->isOperator($user),
         ];
     }
 
@@ -73,6 +75,7 @@ class SessionPayload
                 'start_date' => $year->start_date->toDateString(),
                 'end_date' => $year->end_date->toDateString(),
             ] : null,
+            'plan' => $this->cloudPlan->summary($company),
         ];
     }
 }

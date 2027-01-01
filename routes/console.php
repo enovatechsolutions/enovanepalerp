@@ -15,3 +15,9 @@ Schedule::call(fn (): bool => Artisan::call('ird:send-filing-reminders') === 0)
     ->dailyAt('08:30')
     ->timezone('Asia/Kathmandu')
     ->withoutOverlapping(60);
+
+Schedule::call(fn (): bool => Artisan::call('cloud:send-reminders') === 0)
+    ->name('cloud:send-reminders')
+    ->dailyAt('09:00')
+    ->timezone('Asia/Kathmandu')
+    ->withoutOverlapping(60);

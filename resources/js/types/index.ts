@@ -30,6 +30,66 @@ export interface SessionCompany {
     pan_number: string | null;
     vat_number: string | null;
     active_fiscal_year: { id: number; code: string; start_date: string; end_date: string } | null;
+    /** Null for a company without limits, which is every company of a server that is not a cloud service. */
+    plan: CompanyPlan | null;
+}
+
+/** "waiting" and "refused" keep the books closed. "ended" lets people read them, but not change them. */
+export interface CompanyPlan {
+    state: 'waiting' | 'refused' | 'open' | 'ended';
+    ends_on: string | null;
+    /** 0 on the last day. */
+    days_left: number | null;
+    refusal_reason: string | null;
+    contact_email: string | null;
+}
+
+export type PlanPeriod = 'monthly' | 'yearly';
+
+/** A deposit slip, as the company and the operator see it. */
+export interface PlanPayment {
+    id: string;
+    period: PlanPeriod;
+    amount: string;
+    status: 'waiting' | 'approved' | 'refused';
+    refusal_reason: string | null;
+    paid_until: string | null;
+    created_at: string;
+}
+
+/** Prices and payment details that the operator of a cloud server enters. */
+export interface CloudSettings {
+    operator_name: string | null;
+    contact_email: string | null;
+    monthly_price: string | null;
+    yearly_price: string | null;
+    bank_name: string | null;
+    bank_branch: string | null;
+    account_name: string | null;
+    account_number: string | null;
+    has_qr: boolean;
+}
+
+export interface OperatorCompany {
+    id: string;
+    name: string;
+    pan_number: string | null;
+    city: string | null;
+    administrators: { name: string; email: string }[];
+    state: CompanyPlan['state'];
+    ends_on: string | null;
+    refusal_reason: string | null;
+    created_at: string;
+}
+
+export interface OperatorPayment extends PlanPayment {
+    company_name: string;
+}
+
+export interface Page<T> {
+    data: T[];
+    current_page: number;
+    last_page: number;
 }
 
 /** Roles, permissions, phone and designation of the user belong to the open company. */
@@ -38,6 +98,8 @@ export interface Session {
     company: SessionCompany | null;
     companies: CompanyOption[];
     can_create_company: boolean;
+    /** True for the person who runs this cloud server. */
+    is_operator: boolean;
 }
 
 export interface SignedInSession extends Session {

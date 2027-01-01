@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BankAccountController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\BillShareController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanyController;
@@ -22,6 +23,9 @@ use App\Http\Controllers\Api\V1\FixedAssetController;
 use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
+use App\Http\Controllers\Api\V1\OperatorCompanyController;
+use App\Http\Controllers\Api\V1\OperatorPaymentController;
+use App\Http\Controllers\Api\V1\OperatorSettingController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\PayrollController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -66,17 +70,41 @@ Route::prefix('v1')->group(function () {
         Route::post('/companies', [CompanyController::class, 'store'])->middleware('throttle:5,1,company-create');
     });
 
-    // Everything below reads or writes the books of one company
+    // The operator of a cloud server. None of these opens the books of a company
+    Route::prefix('operator')->middleware(['auth:sanctum', 'operator'])->group(function () {
+        Route::get('/companies', [OperatorCompanyController::class, 'index']);
+        Route::post('/companies/{company}/approve', [OperatorCompanyController::class, 'approve']);
+        Route::post('/companies/{company}/refuse', [OperatorCompanyController::class, 'refuse']);
+        Route::put('/companies/{company}/end-date', [OperatorCompanyController::class, 'changeEndDate']);
+        Route::get('/payments', [OperatorPaymentController::class, 'index']);
+        Route::get('/payments/{planPayment}/slip', [OperatorPaymentController::class, 'slip']);
+        Route::post('/payments/{planPayment}/approve', [OperatorPaymentController::class, 'approve']);
+        Route::post('/payments/{planPayment}/refuse', [OperatorPaymentController::class, 'refuse']);
+        Route::get('/settings', [OperatorSettingController::class, 'show']);
+        Route::post('/settings', [OperatorSettingController::class, 'update']);
+        Route::get('/settings/qr', [OperatorSettingController::class, 'qr']);
+    });
+
+    // For a company in every state of its plan: paying for it, and ending the access of people
     Route::middleware(['auth:sanctum', 'company'])->group(function () {
+        Route::get('/billing', [BillingController::class, 'show']);
+        Route::get('/billing/qr', [BillingController::class, 'qr']);
+        Route::post('/billing/payments', [BillingController::class, 'store'])->middleware('throttle:10,1,plan-payment');
+        Route::get('/billing/payments/{payment}/slip', [BillingController::class, 'slip']);
+
+        Route::put('/users/{user}', [UserController::class, 'update'])->middleware(['permission:users.manage', 'throttle:30,1,user-update']);
+        Route::delete('/company-invitations/{companyInvitation}', [InvitationController::class, 'destroy'])->middleware('permission:users.manage');
+    });
+
+    // Everything below reads or writes the books of one company
+    Route::middleware(['auth:sanctum', 'company', 'books'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'summary']);
 
         // Users & Roles
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
         Route::get('/roles', [UserController::class, 'roles'])->middleware('permission:users.view');
         Route::post('/users', [UserController::class, 'store'])->middleware(['permission:users.manage', 'throttle:30,1,user-create']);
-        Route::put('/users/{user}', [UserController::class, 'update'])->middleware(['permission:users.manage', 'throttle:30,1,user-update']);
         Route::get('/company-invitations', [InvitationController::class, 'index'])->middleware('permission:users.view');
-        Route::delete('/company-invitations/{companyInvitation}', [InvitationController::class, 'destroy'])->middleware('permission:users.manage');
 
         // Company Settings
         Route::get('/company-settings', [CompanySettingController::class, 'show'])->middleware('permission:settings.view');

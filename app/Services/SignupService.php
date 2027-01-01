@@ -36,6 +36,7 @@ class SignupService
     public function __construct(
         private readonly CompanyProvisioner $provisioner,
         private readonly MembershipService $memberships,
+        private readonly CloudPlan $cloudPlan,
     ) {}
 
     /**
@@ -85,6 +86,7 @@ class SignupService
                 Arr::only($data, array_keys(CompanyProvisioner::PROFILE_RULES)),
                 function (Company $company) use ($email, $data, &$person): void {
                     $person = $this->createAdministrator($company, $email, $data);
+                    $this->cloudPlan->start($company, $person);
                 },
             );
 

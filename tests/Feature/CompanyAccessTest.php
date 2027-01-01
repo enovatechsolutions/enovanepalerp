@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureBooksOpen;
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\ResolveCompany;
 use App\Models\AuditLog;
@@ -125,7 +126,46 @@ class CompanyAccessTest extends TestCase
             'POST api/v1/public/bill-shares/{token}/request-otp',
             'POST api/v1/public/bill-shares/{token}/unlock',
             'GET api/v1/public/bill-shares/{token}/stream',
+            'GET api/v1/operator/companies',
+            'POST api/v1/operator/companies/{company}/approve',
+            'POST api/v1/operator/companies/{company}/refuse',
+            'PUT api/v1/operator/companies/{company}/end-date',
+            'GET api/v1/operator/payments',
+            'GET api/v1/operator/payments/{planPayment}/slip',
+            'POST api/v1/operator/payments/{planPayment}/approve',
+            'POST api/v1/operator/payments/{planPayment}/refuse',
+            'GET api/v1/operator/settings',
+            'POST api/v1/operator/settings',
+            'GET api/v1/operator/settings/qr',
         ], $withoutCompany);
+    }
+
+    /**
+     * A new route that leaves out the "books" middleware fails here. Without it, a company on a cloud
+     * server could work before it is approved and after its plan has ended.
+     */
+    public function test_every_route_to_the_books_respects_the_plan_of_the_company(): void
+    {
+        $withoutPlan = [];
+        $router = $this->app->make('router');
+
+        /** @var Route $route */
+        foreach ($router->getRoutes() as $route) {
+            $middleware = $router->gatherRouteMiddleware($route);
+
+            if (in_array(ResolveCompany::class, $middleware, true) && ! in_array(EnsureBooksOpen::class, $middleware, true)) {
+                $withoutPlan[] = implode('|', array_diff($route->methods(), ['HEAD'])).' '.$route->uri();
+            }
+        }
+
+        $this->assertEqualsCanonicalizing([
+            'GET api/v1/billing',
+            'GET api/v1/billing/qr',
+            'POST api/v1/billing/payments',
+            'GET api/v1/billing/payments/{payment}/slip',
+            'PUT api/v1/users/{user}',
+            'DELETE api/v1/company-invitations/{companyInvitation}',
+        ], $withoutPlan);
     }
 
     public function test_a_record_in_a_url_comes_only_from_the_company_named_in_the_header(): void
@@ -191,7 +231,7 @@ class CompanyAccessTest extends TestCase
             ['id' => $this->secondCompany->ulid, 'name' => 'Second Test Company', 'designation' => 'Advisor'],
         ];
         $user = ['id' => $person->id, 'name' => 'Asha', 'email' => $person->email, 'phone' => null, 'designation' => null, 'is_active' => true, 'roles' => [], 'permissions' => []];
-        $undecided = ['user' => $user, 'company' => null, 'companies' => $companies, 'can_create_company' => false];
+        $undecided = ['user' => $user, 'company' => null, 'companies' => $companies, 'can_create_company' => false, 'is_operator' => false];
 
         $login = $this->signIn($person, self::PASSWORD)->assertOk();
         $token = $login->json('token');
@@ -204,6 +244,7 @@ class CompanyAccessTest extends TestCase
             'company' => [
                 'id' => $this->firstCompany->ulid, 'company_name' => 'First Test Company', 'legal_name' => 'First Pvt. Ltd.', 'pan_number' => '601234567', 'vat_number' => null,
                 'active_fiscal_year' => ['id' => $year->id, 'code' => '2083/84', 'start_date' => '2026-07-17', 'end_date' => '2027-07-16'],
+                'plan' => null,
             ],
         ]);
 

@@ -33,6 +33,7 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="CLOUD_ENABLED" value="false"/>
         <env name="SEED_ADMIN_PASSWORD" value="test-admin-pass-123"/>
         <env name="SEED_ACCOUNTS_PASSWORD" value="test-accounts-pass-123"/>
         <env name="PULSE_ENABLED" value="false"/>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { AcceptTermsField } from '../components/AcceptTermsField';
 import { CompanyProfileFields, EMPTY_COMPANY_PROFILE } from '../components/CompanyProfileFields';
 import { StartMessage, StartShell } from '../components/StartShell';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +24,7 @@ export function ConfirmSignupPage() {
     const [loadError, setLoadError] = useState<string | null>(null);
     const [person, setPerson] = useState({ name: '', password: '', password_confirmation: '' });
     const [profile, setProfile] = useState(EMPTY_COMPANY_PROFILE);
+    const [acceptTerms, setAcceptTerms] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     // The user is not known when the session could not be read, but the sign-in in this browser may still be good.
@@ -55,6 +57,7 @@ export function ConfirmSignupPage() {
                     ...profile,
                     legal_name: profile.legal_name || null,
                     pan_number: profile.pan_number || null,
+                    accept_terms: acceptTerms,
                 }),
             });
             if (endsOtherSession) {
@@ -143,6 +146,7 @@ export function ConfirmSignupPage() {
                 <div className="pt-4 border-t space-y-4" style={{ borderColor: 'var(--line)' }}>
                     <CompanyProfileFields values={profile} onChange={setProfile} />
                 </div>
+                <AcceptTermsField checked={acceptTerms} onChange={setAcceptTerms} />
 
                 {error && (
                     <div role="alert" className="alert alert--bad">

@@ -40,6 +40,7 @@ interface AuthContextValue {
     refreshSession: () => Promise<void>;
     hasPermission: (slug: string) => boolean;
     isAdmin: boolean;
+    isOperator: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -187,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 refreshSession,
                 hasPermission,
                 isAdmin,
+                isOperator: session?.is_operator ?? false,
             }}
         >
             {children}

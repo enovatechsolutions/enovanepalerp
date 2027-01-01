@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
+use App\Services\CloudPlan;
 use App\Services\CompanyProvisioner;
 use App\Services\PasswordCheck;
 use App\Services\SessionPayload;
@@ -18,6 +19,7 @@ class PublicSignupController extends Controller
 {
     public function __construct(
         private readonly AuditLogger $auditLogger,
+        private readonly CloudPlan $cloudPlan,
         private readonly SessionPayload $sessionPayload,
         private readonly SignupService $signup,
     ) {}
@@ -49,6 +51,7 @@ class PublicSignupController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'password' => ['required', ...PasswordCheck::NEW_PASSWORD_RULES, 'confirmed'],
             ...CompanyProvisioner::PROFILE_RULES,
+            ...$this->cloudPlan->termsRules(),
         ]);
 
         ['person' => $person, 'company' => $company, 'token' => $token] = $this->signup->complete($email, $validated);
