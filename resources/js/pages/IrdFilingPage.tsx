@@ -754,7 +754,7 @@ export function IrdFilingPage() {
                                         <td className="r font-mono">{formatMoney(vat.exempt_sales_npr)}</td>
                                         <td className="r font-mono muted">NPR 0.00</td>
                                     </tr>
-                                    {Number(vat.reverse_charge_output_vat_npr) > 0 && (
+                                    {Number(vat.reverse_charge_output_vat_npr) !== 0 && (
                                         <tr>
                                             <td className="font-mono muted">Box 3A</td>
                                             <td>Reverse Charge Output VAT Sec 8(2) (स्वयं कर निर्धारण बिक्री कर)</td>

@@ -29,6 +29,8 @@ class Phase9IrdComplianceTest extends TestCase
 
     public function test_vat_settlement_annex13_advance_tax_cash_warning_and_dashboard_alerts(): void
     {
+        // Dashboard alerts report the BS period containing today, so pin today inside 2083-08.
+        $this->travelTo('2026-12-02 10:00:00');
         Storage::fake('local');
         $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
         $bankNpr = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail();
@@ -159,6 +161,103 @@ class Phase9IrdComplianceTest extends TestCase
         $this->assertTrue(Account::where('code', '1250')->exists());
     }
 
+    public function test_vat_settlement_clears_reverse_charge_vat_from_its_own_liability_account(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+        $bankNpr = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail();
+
+        // Output VAT 13,000 (2200); self-assessed VAT 8,807.50 (2210), fully claimable (1200)
+        $this->postDomesticSale($accountant, '2026-12-01');
+        $this->postReverseChargeBill($accountant, '2026-12-01');
+
+        $this->assertEquals([
+            '2200' => ['debit' => '13000.0000', 'credit' => '0.0000'],
+            '2210' => ['debit' => '8807.5000', 'credit' => '0.0000'],
+            '1200' => ['debit' => '0.0000', 'credit' => '8807.5000'],
+            '1020' => ['debit' => '0.0000', 'credit' => '13000.0000'],
+        ], $this->settleVatPeriod($accountant, $bankNpr->id));
+    }
+
+    public function test_vat_settlement_balances_when_credit_notes_exceed_sales_in_a_reverse_charge_period(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        // Sale in 2083-07, partly credited in 2083-08, so 2083-08 output VAT is -1,300
+        $invoiceId = $this->postDomesticSale($accountant, '2026-11-01');
+        $this->postSalesCreditNote($accountant, $invoiceId, '2026-12-01');
+        $this->postReverseChargeBill($accountant, '2026-12-01');
+
+        $this->assertEquals([
+            '2200' => ['debit' => '0.0000', 'credit' => '1300.0000'],
+            '2210' => ['debit' => '8807.5000', 'credit' => '0.0000'],
+            '1200' => ['debit' => '0.0000', 'credit' => '7507.5000'],
+        ], $this->settleVatPeriod($accountant));
+    }
+
+    public function test_debit_note_on_reverse_charge_bill_reduces_self_assessed_vat_in_return_and_settlement(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        // Self-assessed VAT 8,807.50 less 3,523 = 5,284.50, fully claimable, so nothing is payable
+        $billId = $this->postReverseChargeBill($accountant, '2026-12-01');
+        $this->postReverseChargeDebitNote($accountant, $billId, '2026-12-01');
+
+        $this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/vat-reports/schedule-7-10?vat_period=2083-08')
+            ->assertOk()
+            ->assertJsonPath('data.schedule_7.reverse_charge_output_vat_npr', '5284.50')
+            ->assertJsonPath('data.schedule_7.claimable_input_vat_npr', '5284.50')
+            ->assertJsonPath('data.schedule_7.net_vat_payable_npr', '0.00');
+
+        $this->assertEquals([
+            '2210' => ['debit' => '5284.5000', 'credit' => '0.0000'],
+            '1200' => ['debit' => '0.0000', 'credit' => '5284.5000'],
+        ], $this->settleVatPeriod($accountant));
+    }
+
+    public function test_reverse_charge_debit_note_in_a_later_period_settles_alongside_domestic_sales(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+        $bankNpr = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail();
+
+        $billId = $this->postReverseChargeBill($accountant, '2026-11-01');
+        $this->postReverseChargeDebitNote($accountant, $billId, '2026-12-01');
+        $this->postDomesticSale($accountant, '2026-12-01');
+
+        $this->assertEquals([
+            '2200' => ['debit' => '13000.0000', 'credit' => '0.0000'],
+            '2210' => ['debit' => '0.0000', 'credit' => '3523.0000'],
+            '1200' => ['debit' => '3523.0000', 'credit' => '0.0000'],
+            '1020' => ['debit' => '0.0000', 'credit' => '13000.0000'],
+        ], $this->settleVatPeriod($accountant, $bankNpr->id));
+    }
+
+    public function test_period_with_only_a_reverse_charge_debit_note_posts_a_settlement_entry(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        $billId = $this->postReverseChargeBill($accountant, '2026-11-01');
+        $this->postReverseChargeDebitNote($accountant, $billId, '2026-12-01');
+
+        $this->assertEquals([
+            '2210' => ['debit' => '0.0000', 'credit' => '3523.0000'],
+            '1200' => ['debit' => '3523.0000', 'credit' => '0.0000'],
+        ], $this->settleVatPeriod($accountant));
+    }
+
+    public function test_period_with_only_a_sales_credit_note_moves_its_vat_credit_to_input_vat_receivable(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        $invoiceId = $this->postDomesticSale($accountant, '2026-11-01');
+        $this->postSalesCreditNote($accountant, $invoiceId, '2026-12-01');
+
+        $this->assertEquals([
+            '2200' => ['debit' => '0.0000', 'credit' => '1300.0000'],
+            '1200' => ['debit' => '1300.0000', 'credit' => '0.0000'],
+        ], $this->settleVatPeriod($accountant));
+    }
+
     public function test_attachment_endpoints_enforce_module_permissions(): void
     {
         Storage::fake('local');
@@ -228,5 +327,93 @@ class Phase9IrdComplianceTest extends TestCase
         $this->actingAs($salesUser, 'sanctum')
             ->getJson('/api/v1/attachments/'.$vatAtt->json('data.id').'/download')
             ->assertStatus(403);
+    }
+
+    private function postDomesticSale(User $user, string $date): int
+    {
+        $client = Client::create([
+            'code' => 'CL-VAT-01',
+            'name' => 'Nepal Telecom Ltd',
+            'client_type' => 'domestic_b2b',
+            'pan_number' => '600123456',
+            'country' => 'Nepal',
+            'currency_code' => 'NPR',
+        ]);
+
+        return $this->actingAs($user, 'sanctum')->postJson('/api/v1/sales-invoices', [
+            'client_id' => $client->id,
+            'invoice_date' => $date,
+            'supply_type' => 'domestic_taxable',
+            'post_immediately' => true,
+            'items' => [['description' => 'Cloud Architecture', 'quantity' => 1, 'unit_price' => 100000]],
+        ])->assertStatus(201)->json('data.id');
+    }
+
+    /** USD 500 @ 135.50 = NPR 67,750; self-assessed VAT 13% = NPR 8,807.50. */
+    private function postReverseChargeBill(User $user, string $date): int
+    {
+        $vendor = Vendor::create([
+            'code' => 'VN-VAT-AWS',
+            'name' => 'Amazon Web Services',
+            'vendor_type' => 'non_resident',
+            'is_non_resident' => true,
+            'country' => 'United States',
+            'currency_code' => 'USD',
+        ]);
+
+        return $this->actingAs($user, 'sanctum')->postJson('/api/v1/purchase-invoices', [
+            'vendor_id' => $vendor->id,
+            'vendor_invoice_number' => 'AWS-VAT-1',
+            'bill_date' => $date,
+            'purchase_type' => 'reverse_charge_service',
+            'is_reverse_charge' => true,
+            'currency_code' => 'USD',
+            'exchange_rate' => 135.50,
+            'post_immediately' => true,
+            'items' => [['description' => 'AWS Hosting', 'quantity' => 1, 'unit_price' => 500, 'vat_claimability' => 'full']],
+        ])->assertStatus(201)->json('data.id');
+    }
+
+    /** USD 200 @ 135.50 = NPR 27,100; self-assessed VAT 13% = NPR 3,523. */
+    private function postReverseChargeDebitNote(User $user, int $billId, string $date): void
+    {
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/debit-notes', [
+            'purchase_invoice_id' => $billId,
+            'note_date' => $date,
+            'reason' => 'Service credit',
+            'items' => [['description' => 'AWS Hosting', 'quantity' => 1, 'unit_price' => 200, 'vat_claimability' => 'full']],
+        ])->assertStatus(201);
+    }
+
+    /** NPR 10,000 + 13% VAT = NPR 1,300 output VAT reduction. */
+    private function postSalesCreditNote(User $user, int $invoiceId, string $date): void
+    {
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/credit-notes', [
+            'sales_invoice_id' => $invoiceId,
+            'note_date' => $date,
+            'reason' => 'Scope reduction',
+            'items' => [['description' => 'Cloud Architecture', 'quantity' => 1, 'unit_price' => 10000]],
+        ])->assertStatus(201);
+    }
+
+    /**
+     * Settle 2083-08 and return the settlement journal lines keyed by account code.
+     *
+     * @return array<string, array{debit: string, credit: string}>
+     */
+    private function settleVatPeriod(User $user, ?int $bankAccountId = null): array
+    {
+        $journalEntryId = $this->actingAs($user, 'sanctum')->postJson('/api/v1/vat-reports/settle', [
+            'vat_period' => '2083-08',
+            'payment_date' => '2026-12-02',
+            'bank_account_id' => $bankAccountId,
+        ])->assertOk()->json('data.settlement_journal_entry_id');
+
+        $this->assertNotNull($journalEntryId, 'Settlement posted no journal entry.');
+
+        return JournalEntry::with('lines.account')->findOrFail($journalEntryId)->lines
+            ->mapWithKeys(fn ($line): array => [
+                $line->account->code => ['debit' => $line->debit_npr, 'credit' => $line->credit_npr],
+            ])->all();
     }
 }

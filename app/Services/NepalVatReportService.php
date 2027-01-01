@@ -118,7 +118,7 @@ class NepalVatReportService
             ->orderBy('id')
             ->get();
 
-        $debitNotes = DebitNote::with(['vendor:id,name,pan_number', 'purchaseInvoice:id,bill_number'])
+        $debitNotes = DebitNote::with(['vendor:id,name,pan_number', 'purchaseInvoice:id,bill_number,is_reverse_charge'])
             ->where('vat_period', $vatPeriod)
             ->where('status', 'posted')
             ->orderBy('note_date')
@@ -168,7 +168,7 @@ class NepalVatReportService
                 'supplier_name' => $dn->vendor->name,
                 'supplier_pan' => $dn->vendor->pan_number,
                 'is_import' => false,
-                'is_reverse_charge' => false,
+                'is_reverse_charge' => $dn->purchaseInvoice->is_reverse_charge,
                 'total_purchase_npr' => '-'.$grossAdj,
                 'exempt_purchase_npr' => '0.00',
                 'taxable_purchase_npr' => '-'.Money::round($dn->base_taxable_amount, 2),
@@ -371,7 +371,8 @@ class NepalVatReportService
     }
 
     /**
-     * Offset 2200 Output VAT Payable against 1200 Input VAT Receivable and record IRD bank payment.
+     * Offset 2200 Output VAT and 2210 Reverse Charge VAT Payable against 1200 Input VAT Receivable
+     * and record IRD bank payment.
      */
     public function settleVatReturn(string $vatPeriod, array $data): VatReturn
     {
@@ -400,54 +401,48 @@ class NepalVatReportService
             $jeId = null;
             $bankId = null;
 
-            if (Money::gt($totalOutputVat, '0') || Money::gt($cashPayable, '0')) {
-                $lines = [];
-                if (Money::gt($totalOutputVat, '0')) {
-                    $lines[] = [
-                        'account_id' => $outputAccId,
-                        'description' => "Clear Output VAT Payable ({$vatPeriod})",
-                        'debit_npr' => $totalOutputVat,
-                        'credit_npr' => '0',
-                    ];
-                }
+            $inputOffset = Money::gt($cashPayable, '0')
+                ? $availableInputCredit
+                : $totalOutputVat;
 
-                $inputOffset = Money::gt($cashPayable, '0')
-                    ? $availableInputCredit
-                    : $totalOutputVat;
+            // Credit/debit notes can exceed the period's sales or purchases, making any VAT total negative
+            $lines = [];
+            if (! Money::isZero($vatReturn->output_vat_npr)) {
+                $lines[] = $this->settlementLine($outputAccId, "Clear Output VAT Payable ({$vatPeriod})", $vatReturn->output_vat_npr);
+            }
 
-                if (Money::gt($inputOffset, '0')) {
-                    $lines[] = [
-                        'account_id' => $inputAccId,
-                        'description' => "Offset Input VAT Receivable ({$vatPeriod})",
-                        'debit_npr' => '0',
-                        'credit_npr' => $inputOffset,
-                    ];
-                }
+            if (! Money::isZero($vatReturn->reverse_charge_output_vat_npr)) {
+                $reverseChargeAccId = CompanySetting::current()?->reverse_charge_vat_account_id
+                    ?? throw new LogicException('Reverse Charge VAT control account is not configured.');
+                $lines[] = $this->settlementLine($reverseChargeAccId, "Clear Reverse Charge VAT Payable ({$vatPeriod})", $vatReturn->reverse_charge_output_vat_npr);
+            }
 
-                if (Money::gt($cashPayable, '0')) {
-                    if (empty($data['bank_account_id'])) {
-                        throw new InvalidArgumentException('A bank account is required when Net VAT Payable > 0.');
-                    }
-                    $bank = BankAccount::findOrFail($data['bank_account_id']);
-                    $bankId = $bank->id;
-                    $lines[] = [
-                        'account_id' => $bank->coa_account_id,
-                        'description' => "IRD VAT Payment ({$vatPeriod}) — Voucher ".($data['payment_voucher_no'] ?? 'N/A'),
-                        'debit_npr' => '0',
-                        'credit_npr' => $cashPayable,
-                    ];
-                }
+            if (! Money::isZero($inputOffset)) {
+                $lines[] = $this->settlementLine($inputAccId, "Offset Input VAT Receivable ({$vatPeriod})", Money::sub('0', $inputOffset, 2));
+            }
 
-                if (count($lines) >= 2) {
-                    $je = $this->journalService->createAndPost(
-                        entryDate: $data['payment_date'],
-                        description: "VAT Return Settlement ({$vatPeriod}) — IRD Sub ".($data['ird_submission_no'] ?? $vatPeriod),
-                        lines: $lines,
-                        sourceType: VatReturn::class,
-                        sourceId: $vatReturn->id,
-                    );
-                    $jeId = $je->id;
+            if (Money::gt($cashPayable, '0')) {
+                if (empty($data['bank_account_id'])) {
+                    throw new InvalidArgumentException('A bank account is required when Net VAT Payable > 0.');
                 }
+                $bank = BankAccount::findOrFail($data['bank_account_id']);
+                $bankId = $bank->id;
+                $lines[] = $this->settlementLine(
+                    $bank->coa_account_id,
+                    "IRD VAT Payment ({$vatPeriod}) — Voucher ".($data['payment_voucher_no'] ?? 'N/A'),
+                    Money::sub('0', $cashPayable, 2),
+                );
+            }
+
+            if (count($lines) >= 2) {
+                $je = $this->journalService->createAndPost(
+                    entryDate: $data['payment_date'],
+                    description: "VAT Return Settlement ({$vatPeriod}) — IRD Sub ".($data['ird_submission_no'] ?? $vatPeriod),
+                    lines: $lines,
+                    sourceType: VatReturn::class,
+                    sourceId: $vatReturn->id,
+                );
+                $jeId = $je->id;
             }
 
             $vatReturn->update([
@@ -468,6 +463,24 @@ class NepalVatReportService
 
             return $vatReturn->fresh(['attachments', 'settlementJournalEntry']);
         });
+    }
+
+    /**
+     * Build a journal line that debits the account when the amount is positive and credits it when negative.
+     *
+     * @return array{account_id: int, description: string, debit_npr: string, credit_npr: string}
+     */
+    private function settlementLine(int $accountId, string $description, string $amountNpr): array
+    {
+        $amount = Money::round($amountNpr, 2);
+        $isDebit = Money::gt($amount, '0');
+
+        return [
+            'account_id' => $accountId,
+            'description' => $description,
+            'debit_npr' => $isDebit ? $amount : '0',
+            'credit_npr' => $isDebit ? '0' : ltrim($amount, '-'),
+        ];
     }
 
     /**
