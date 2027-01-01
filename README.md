@@ -1,6 +1,6 @@
 # Enova Tech Solution ERP
 
-A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency invoicing, and Nepal payroll system built for Nepali businesses using **Laravel 13**, **React 19 + TypeScript**, and **PostgreSQL**.
+A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency invoicing, and Nepal payroll system built for Nepali businesses using **Laravel 13**, **React 19 + TypeScript**, and **MySQL**.
 
 > **Compliance Notice:** This application generates Nepal VAT registers (Schedules 7, 8, 9, and 10), IRD portal filing summaries, Annex 13 reconciliations, and payroll TDS/SSF calculations for internal accounting review and manual/authorized filing on the Inland Revenue Department (IRD) Taxpayer Portal. It is **not** an IRD-certified CBMS / e-billing system and does not submit returns automatically.
 
@@ -11,7 +11,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 | Layer | Technology |
 | --- | --- |
 | **Backend** | PHP `^8.3` (tested on PHP 8.5), Laravel `^13.17`, Laravel Sanctum `^4.0` |
-| **Database** | PostgreSQL (`enova_accounting` / `enova_accounting_test` for PHPUnit) |
+| **Database** | MySQL (`enova_accounting` / `enova_accounting_test` for PHPUnit) |
 | **Frontend** | React `^19.3`, TypeScript `^7.0`, React Router `^7.18`, Tailwind CSS `^4.0`, Vite `^8.0`, Lucide Icons, GSAP |
 | **Quality & Testing** | PHPUnit `^12.5`, Laravel Pint `^1.27` |
 
@@ -81,10 +81,10 @@ tests/Feature/                 # Phase 1–9 + Dashboard PHPUnit feature test su
 ## Quick Start (Local Development)
 
 ### Prerequisites
-- **PHP** `>= 8.3` with `pdo_pgsql`, `pgsql`, `mbstring`, `openssl`, `tokenizer`, `xml`
+- **PHP** `>= 8.3` with `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`
 - **Composer** `>= 2.x`
 - **Node.js** `>= 20.x` & **npm**
-- **PostgreSQL** `>= 15` (tested with PostgreSQL 18)
+- **MySQL** `>= 8.0` (tested with MySQL 8.4)
 
 ### 1. Clone & Install Dependencies
 
@@ -93,9 +93,9 @@ composer install
 npm install
 ```
 
-### 2. Configure Environment & PostgreSQL
+### 2. Configure Environment & MySQL
 
-Copy `.env.example` to `.env` and set your PostgreSQL credentials:
+Copy `.env.example` to `.env` and set your MySQL credentials:
 
 ```bash
 cp .env.example .env
@@ -107,20 +107,22 @@ Default `.env.example` database configuration:
 ```env
 APP_NAME="Enova Tech Solution ERP"
 APP_TIMEZONE=Asia/Kathmandu
-DB_CONNECTION=pgsql
+DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
-DB_PORT=5432
+DB_PORT=3306
 DB_DATABASE=enova_accounting
 DB_USERNAME=enova
 DB_PASSWORD=secret
 ```
 
-Create the PostgreSQL role and databases (development + test database configured in `phpunit.xml`):
+Create the MySQL user and databases (development + test database configured in `phpunit.xml`):
 
 ```sql
-CREATE USER enova WITH PASSWORD 'secret';
-CREATE DATABASE enova_accounting OWNER enova;
-CREATE DATABASE enova_accounting_test OWNER enova;
+CREATE USER 'enova'@'localhost' IDENTIFIED BY 'secret';
+CREATE DATABASE enova_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE enova_accounting_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+GRANT ALL PRIVILEGES ON enova_accounting.* TO 'enova'@'localhost';
+GRANT ALL PRIVILEGES ON enova_accounting_test.* TO 'enova'@'localhost';
 ```
 
 ### 3. Migrate & Seed Initial Data
@@ -207,7 +209,7 @@ Before deploying to a live server:
    - Set `APP_DEBUG=false`
    - Set `APP_URL=https://your-domain.com`
    - Set `SANCTUM_EXPIRATION_MINUTES=480` (or stricter session timeout)
-   - Use strong, unique `APP_KEY` and PostgreSQL `DB_PASSWORD`
+   - Use strong, unique `APP_KEY` and MySQL `DB_PASSWORD`
 2. **Credentials**: Ensure unique, strong passwords are set for `admin@example.test` and `accounts@example.test` (via `SEED_ADMIN_PASSWORD` / `SEED_ACCOUNTS_PASSWORD` before initial seed or via **Change My Password** / **Users → Reset Password**).
 3. **Caches & Assets**:
    ```bash
@@ -218,7 +220,7 @@ Before deploying to a live server:
    ```
 4. **HTTPS & Backups**:
    - Terminate TLS (HTTPS) in front of Laravel (Nginx/Caddy).
-   - Schedule automated daily `pg_dump` backups of PostgreSQL and encrypted backups of `storage/app/private` (uploaded voucher/tax attachments).
+   - Schedule automated daily `mysqldump --single-transaction` backups of MySQL and encrypted backups of `storage/app/private` (uploaded voucher/tax attachments).
 
 ---
 

@@ -1,18 +1,20 @@
 services:
-  postgres:
-    image: postgres:18-alpine
-    container_name: enova_postgres
+  mysql:
+    image: mysql:8.4
+    container_name: enova_mysql
     restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
-      POSTGRES_DB: enova_accounting
-      POSTGRES_USER: enova
-      POSTGRES_PASSWORD: secret
+      MYSQL_DATABASE: enova_accounting
+      MYSQL_USER: enova
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: secret
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - mysqldata:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U enova -d enova_accounting"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u enova -psecret"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -32,5 +34,5 @@ services:
       retries: 5
 
 volumes:
-  pgdata:
+  mysqldata:
   redisdata:

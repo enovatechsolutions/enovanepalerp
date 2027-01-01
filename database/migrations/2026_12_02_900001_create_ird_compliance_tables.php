@@ -39,7 +39,7 @@ return new class extends Migration
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['fiscal_year_id', 'installment_number']);
+            $table->unique(['fiscal_year_id', 'installment_number'], 'advance_tax_installments_year_number_unique');
         });
     }
 

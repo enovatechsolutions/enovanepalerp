@@ -33,9 +33,9 @@ class EmployeeController extends Controller
         if ($request->filled('search')) {
             $term = $request->string('search')->toString();
             $query->where(function ($q) use ($term) {
-                $q->where('full_name', 'ilike', "%{$term}%")
-                    ->orWhere('employee_code', 'ilike', "%{$term}%")
-                    ->orWhere('pan_number', 'ilike', "%{$term}%");
+                $q->whereLike('full_name', "%{$term}%")
+                    ->orWhereLike('employee_code', "%{$term}%")
+                    ->orWhereLike('pan_number', "%{$term}%");
             });
         }
 
