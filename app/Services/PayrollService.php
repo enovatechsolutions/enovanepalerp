@@ -17,6 +17,7 @@ use App\Models\PayrollStatutoryDeposit;
 use App\Support\BikramSambatCalendar;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -597,13 +598,12 @@ class PayrollService
         $period = $this->journalService->resolveOpenPeriod($settlementDate);
         $config = PayrollStatutoryConfig::where('fiscal_year_id', $period->fiscal_year_id)->where('is_active', true)->first();
         $contributions = $this->retirementContributions($contract, Money::round($contract->basic_salary, 2), $config);
-        $contractEnd = $contract->end_date?->toDateString();
 
         return $this->taxCalculator->calculateSettlementTax(
             employee: $contract->employee,
             contract: $contract,
             period: $period,
-            employedUntil: $contractEnd !== null && $contractEnd < $settlementDate ? $contractEnd : $settlementDate,
+            employedUntil: $this->lastDayEmployed($contract, $settlementDate),
             benefitsNpr: $benefits,
             regularMonthlyGrossNpr: Money::add($contract->basic_salary, $contract->allowance_amount, 2),
             monthlyEmployeeSsfOrPfNpr: Money::add($contributions['employee_ssf_npr'], $contributions['employee_pf_npr'], 2),
@@ -620,13 +620,15 @@ class PayrollService
             $settlementDate = CarbonImmutable::parse($data['settlement_date'])->toDateString();
             $bs = BikramSambatCalendar::adToBs($settlementDate);
 
-            $items = PayrollItem::where('employment_contract_id', $contract->id)
+            $items = PayrollItem::with('payrollRun:id,bs_period')
+                ->where('employment_contract_id', $contract->id)
                 ->whereHas('payrollRun', fn ($q) => $q->whereIn('status', [
                     PayrollRun::STATUS_APPROVED,
                     PayrollRun::STATUS_PARTIALLY_PAID,
                     PayrollRun::STATUS_PAID,
                 ]))
                 ->get();
+            $this->assertLastMonthPayrollApproved($contract, $settlementDate, $items);
 
             $totalEarned = Money::sum($items->pluck('gross_salary_npr')->all(), 2);
             $totalPaid = Money::sum($items->pluck('paid_amount_npr')->all(), 2);
@@ -781,12 +783,44 @@ class PayrollService
         });
     }
 
+    /**
+     * The settlement pays out approved salary and taxes benefits on top of it, so the salary of the
+     * last month would be left out of both while its payroll is missing or still a draft.
+     *
+     * @param  Collection<int, PayrollItem>  $approvedItems
+     */
+    private function assertLastMonthPayrollApproved(EmploymentContract $contract, string $settlementDate, Collection $approvedItems): void
+    {
+        $lastMonth = BikramSambatCalendar::adToBs($this->lastDayEmployed($contract, $settlementDate))['vat_period'];
+        if ($approvedItems->contains(fn (PayrollItem $item) => $item->payrollRun->bs_period === $lastMonth)) {
+            return;
+        }
+
+        $draftNumber = PayrollRun::where('status', PayrollRun::STATUS_DRAFT)
+            ->where('bs_period', $lastMonth)
+            ->whereHas('items', fn ($q) => $q->where('employment_contract_id', $contract->id))
+            ->value('payroll_number');
+        if ($draftNumber !== null) {
+            throw new LogicException("Payroll run {$draftNumber} for {$lastMonth} is still a draft. Approve it before creating the final settlement.");
+        }
+
+        throw new LogicException(
+            "{$contract->employee->full_name} has no approved payroll for {$lastMonth}, the last month of employment. "
+            .'Generate and approve it before creating the final settlement. If employment ended in an earlier month, correct the contract end date first.'
+        );
+    }
+
+    private function lastDayEmployed(EmploymentContract $contract, string $asOfDate): string
+    {
+        $contractEnd = $contract->end_date?->toDateString();
+
+        return $contractEnd !== null && $contractEnd < $asOfDate ? $contractEnd : $asOfDate;
+    }
+
     private function calculateMonthsServed(EmploymentContract $contract, string $asOfDate): string
     {
         $start = CarbonImmutable::parse($contract->start_date);
-        $end = $contract->end_date && $contract->end_date->lt($asOfDate)
-            ? CarbonImmutable::parse($contract->end_date)
-            : CarbonImmutable::parse($asOfDate);
+        $end = CarbonImmutable::parse($this->lastDayEmployed($contract, $asOfDate));
 
         $days = max(1, (int) $start->diffInDays($end) + 1);
 

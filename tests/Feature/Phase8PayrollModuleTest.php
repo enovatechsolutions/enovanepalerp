@@ -71,7 +71,7 @@ class Phase8PayrollModuleTest extends TestCase
             'department' => 'Engineering',
             'responsibilities' => 'Work under Enova Tech Solution supervision on assigned schedules.',
             'start_date' => '2026-07-17', // Shrawan 1, 2083
-            'end_date' => '2026-10-17',   // Ashwin end, 2083
+            'end_date' => '2026-10-16',   // Ashwin 30, 2083
             'working_hours_per_week' => 10,
             'working_days_per_week' => 3,
             'payment_frequency' => 'monthly',
@@ -208,9 +208,9 @@ class Phase8PayrollModuleTest extends TestCase
         // 5. Generate & settle Final Settlement (unpaid month 3 = 19,800 + pro-rata festival allowance = 20,000 * 3 / 12 = 5,000, less 1% tax of 50)
         $settle = $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/final-settlements', [
             'employment_contract_id' => $contractId,
-            'settlement_date' => '2026-10-17',
+            'settlement_date' => '2026-10-16',
             'bank_account_id' => $bankNpr->id,
-            'final_payment_date' => '2026-10-17',
+            'final_payment_date' => '2026-10-16',
             'mark_contract_completed' => true,
         ])->assertStatus(201);
 

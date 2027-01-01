@@ -335,6 +335,59 @@ class StatutoryTaxFiguresTest extends TestCase
         ];
     }
 
+    public function test_final_settlement_is_blocked_until_the_last_months_payroll_is_approved(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+
+        $withoutPayroll = $this->requestSettlement($employee, '2026-10-16', ['mark_contract_completed' => true])->assertUnprocessable();
+        $this->assertStringContainsString('no approved payroll for 2083-06', $withoutPayroll->json('message'));
+
+        $lastMonth = $this->generatePayroll($employee, '2083-06');
+        $withDraft = $this->requestSettlement($employee, '2026-10-16', ['mark_contract_completed' => true])->assertUnprocessable();
+        $this->assertStringContainsString($lastMonth->json('data.payroll_number'), $withDraft->json('message'));
+
+        $this->assertDatabaseCount('final_settlements', 0);
+        $this->assertDatabaseHas('employment_contracts', ['employee_id' => $employee->id, 'status' => 'active']);
+
+        $this->approvePayroll($lastMonth);
+        $this->assertSame('297000.0000', $this->settle($employee, '2026-10-16')->json('data.outstanding_salary_npr'));
+    }
+
+    #[DataProvider('settlementsMissingTheLastMonth')]
+    public function test_final_settlement_takes_the_last_month_from_the_end_of_employment(?string $contractEnd, string $settlementDate, string $lastMonth): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => $contractEnd]);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+
+        $response = $this->requestSettlement($employee, $settlementDate)->assertUnprocessable();
+
+        $this->assertStringContainsString("no approved payroll for {$lastMonth}", $response->json('message'));
+    }
+
+    public static function settlementsMissingTheLastMonth(): array
+    {
+        return [
+            'settled months after the contract ended' => ['2026-10-16', '2026-12-20', '2083-06'],
+            'left before the contract ended' => ['2026-10-16', '2026-09-10', '2083-05'],
+            'contract without an end date' => [null, '2026-09-10', '2083-05'],
+        ];
+    }
+
+    public function test_final_settlement_does_not_accept_a_reversed_payroll_for_the_last_month(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-08-16']);
+        $payrollRun = $this->generatePayroll($employee, '2083-04');
+        $this->approvePayroll($payrollRun);
+        $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/reverse", [
+            'reversal_date' => '2026-08-16',
+            'reason' => 'Wrong amount',
+        ])->assertOk();
+
+        $this->requestSettlement($employee, '2026-08-16')->assertUnprocessable();
+    }
+
     public function test_final_settlement_tax_is_added_on_top_when_the_employer_bears_it(): void
     {
         $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16', 'employer_bears_tax' => true]);
@@ -668,11 +721,16 @@ class StatutoryTaxFiguresTest extends TestCase
 
     private function settle(Employee $employee, string $date, array $data = []): TestResponse
     {
+        return $this->requestSettlement($employee, $date, $data)->assertCreated();
+    }
+
+    private function requestSettlement(Employee $employee, string $date, array $data = []): TestResponse
+    {
         return $this->api('POST', '/final-settlements', [
             'employment_contract_id' => $employee->contracts()->value('id'),
             'settlement_date' => $date,
             ...$data,
-        ])->assertCreated();
+        ]);
     }
 
     /**
