@@ -405,13 +405,14 @@ class BillShareService
     }
 
     /**
-     * Publicly visible metadata for the client password portal (strictly no internal ledger/storage info).
+     * What anyone holding the link may see before unlocking: who sent it, whether it still works, and how to unlock it.
+     * Bill details are returned by unlock() only, because a forwarded or leaked link must not disclose them.
      *
      * @return array<string, mixed>
      */
     public function publicMetadata(string $token): array
     {
-        $share = BillShare::with(['attachment', 'salesInvoice', 'sharedBill'])
+        $share = BillShare::with('attachment')
             ->where('share_token', $token)
             ->firstOrFail();
 
@@ -421,28 +422,25 @@ class BillShareService
         }
 
         $company = CompanySetting::current();
-        $meta = $this->extractDocumentDetails($attachment, $share);
-
-        return [
+        $status = $share->effectiveStatus();
+        $metadata = [
             'company_name' => $company?->company_name ?? 'Enova ERP',
             'company_legal_name' => $company?->legal_name ?? $company?->company_name ?? 'Enova ERP',
             'pan_number' => $company?->pan_number,
             'address' => $company?->address_line_1,
             'phone' => $company?->phone,
-            'title' => $meta['title'],
-            'reference_no' => $meta['reference_no'],
-            'bill_date' => $meta['bill_date'],
-            'bs_date' => $meta['bs_date'],
-            'amount_npr' => $meta['amount_npr'],
-            'recipient_name' => $share->recipient_name,
-            'file_name' => $attachment->file_name,
-            'mime_type' => $attachment->mime_type,
-            'size_bytes' => $attachment->size_bytes,
-            'require_email_otp' => $share->require_email_otp,
-            'has_recipient_email' => ! empty($share->recipient_email),
-            'masked_email' => $this->maskEmail($share->recipient_email),
+            'status' => $status,
+        ];
+
+        if ($status !== 'active') {
+            return $metadata;
+        }
+
+        return [
+            ...$metadata,
             'expires_at' => $share->expires_at?->toIso8601String(),
-            'status' => $share->effectiveStatus(),
+            'require_email_otp' => $share->require_email_otp,
+            'masked_email' => $share->require_email_otp ? $this->maskEmail($share->recipient_email) : null,
         ];
     }
 
@@ -491,7 +489,7 @@ class BillShareService
     }
 
     /**
-     * Verify password (or OTP) and return short-lived signed URLs for inline view and file download.
+     * Verify password (or OTP) and return the bill details with short-lived signed URLs for view and download.
      *
      * @return array<string, mixed>
      */
@@ -541,6 +539,8 @@ class BillShareService
         $expiresAt = CarbonImmutable::now()->addMinutes(15);
 
         return [
+            ...$this->extractDocumentDetails($attachment, $share),
+            'recipient_name' => $share->recipient_name,
             'file_name' => $attachment->file_name,
             'mime_type' => $attachment->mime_type,
             'size_bytes' => $attachment->size_bytes,

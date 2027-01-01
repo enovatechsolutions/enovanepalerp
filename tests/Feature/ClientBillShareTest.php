@@ -18,12 +18,15 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class ClientBillShareTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const COMPANY_FIELDS = ['company_name', 'company_legal_name', 'pan_number', 'address', 'phone'];
 
     protected function setUp(): void
     {
@@ -67,9 +70,10 @@ class ClientBillShareTest extends TestCase
 
         $metaRes = $this->getJson("/api/v1/public/bill-shares/{$token}");
         $metaRes->assertOk()
-            ->assertJsonPath('data.title', 'Mangsir Retainer Bill')
             ->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.require_email_otp', false);
+        $this->assertOnlyPublicFields($metaRes, [...self::COMPANY_FIELDS, 'status', 'expires_at', 'require_email_otp', 'masked_email']);
+        $this->assertNull($metaRes->json('data.masked_email'));
 
         // Wrong password fails
         $this->postJson("/api/v1/public/bill-shares/{$token}/unlock", [
@@ -80,7 +84,13 @@ class ClientBillShareTest extends TestCase
         $unlockRes = $this->postJson("/api/v1/public/bill-shares/{$token}/unlock", [
             'password' => $plainPassword,
         ]);
-        $unlockRes->assertOk();
+        $unlockRes->assertOk()
+            ->assertJsonPath('data.title', 'Mangsir Retainer Bill')
+            ->assertJsonPath('data.reference_no', 'SB-2083-01')
+            ->assertJsonPath('data.bill_date', '2026-12-01')
+            ->assertJsonPath('data.amount_npr', '25000.00')
+            ->assertJsonPath('data.recipient_name', 'Example Client')
+            ->assertJsonPath('data.file_name', 'client-bill.pdf');
 
         $viewUrl = $unlockRes->json('data.view_url');
         $downloadUrl = $unlockRes->json('data.download_url');
@@ -203,6 +213,13 @@ class ClientBillShareTest extends TestCase
         $token = $res->json('data.share.share_token');
         $this->app['auth']->forgetGuards();
 
+        $metaRes = $this->getJson("/api/v1/public/bill-shares/{$token}")
+            ->assertOk()
+            ->assertJsonPath('data.require_email_otp', true);
+        $this->assertOnlyPublicFields($metaRes, [...self::COMPANY_FIELDS, 'status', 'expires_at', 'require_email_otp', 'masked_email']);
+        $this->assertNotEmpty($metaRes->json('data.masked_email'));
+        $this->assertStringNotContainsString('otp@client.com.np', $metaRes->getContent());
+
         $capturedOtp = null;
         $this->postJson("/api/v1/public/bill-shares/{$token}/request-otp")->assertOk();
 
@@ -243,9 +260,10 @@ class ClientBillShareTest extends TestCase
 
         $this->app['auth']->forgetGuards();
 
-        $this->getJson("/api/v1/public/bill-shares/{$token}")
+        $revokedRes = $this->getJson("/api/v1/public/bill-shares/{$token}")
             ->assertOk()
             ->assertJsonPath('data.status', 'revoked');
+        $this->assertOnlyPublicFields($revokedRes, [...self::COMPANY_FIELDS, 'status']);
 
         $this->postJson("/api/v1/public/bill-shares/{$token}/unlock", [
             'password' => $password,
@@ -257,6 +275,11 @@ class ClientBillShareTest extends TestCase
             'revoked_at' => null,
             'expires_at' => now()->subMinute(),
         ]);
+
+        $expiredRes = $this->getJson("/api/v1/public/bill-shares/{$token}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'expired');
+        $this->assertOnlyPublicFields($expiredRes, [...self::COMPANY_FIELDS, 'status']);
 
         $this->postJson("/api/v1/public/bill-shares/{$token}/unlock", [
             'password' => $password,
@@ -358,5 +381,15 @@ class ClientBillShareTest extends TestCase
             'attachment_id' => $purchaseAttId,
             'recipient_name' => 'Anyone',
         ])->assertStatus(403);
+    }
+
+    /**
+     * The link alone proves nothing about the visitor, so any extra field here is a disclosure.
+     *
+     * @param  array<int, string>  $fields
+     */
+    private function assertOnlyPublicFields(TestResponse $response, array $fields): void
+    {
+        $this->assertEqualsCanonicalizing($fields, array_keys($response->json('data')));
     }
 }

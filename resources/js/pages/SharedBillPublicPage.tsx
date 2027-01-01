@@ -9,23 +9,19 @@ interface PublicMetadata {
     pan_number: string | null;
     address: string | null;
     phone: string | null;
+    status: 'active' | 'expired' | 'revoked';
+    expires_at?: string | null;
+    require_email_otp?: boolean;
+    masked_email?: string | null;
+}
+
+interface UnlockedAccess {
     title: string;
     reference_no: string | null;
     bill_date: string | null;
     bs_date: string | null;
     amount_npr: string | null;
     recipient_name: string | null;
-    file_name: string;
-    mime_type: string | null;
-    size_bytes: number;
-    require_email_otp: boolean;
-    has_recipient_email: boolean;
-    masked_email: string | null;
-    expires_at: string | null;
-    status: 'active' | 'expired' | 'revoked';
-}
-
-interface UnlockedAccess {
     file_name: string;
     mime_type: string | null;
     view_url: string;
@@ -162,36 +158,44 @@ export function SharedBillPublicPage() {
                                 </span>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-[var(--bg-2)] rounded-lg p-3.5 border border-[var(--line)]">
-                                <div>
-                                    <div className="text-xs muted">Document</div>
-                                    <div className="bold">{meta.title}</div>
-                                    <div className="text-xs font-mono muted">{meta.file_name}</div>
-                                </div>
-                                <div>
-                                    <div className="text-xs muted">Prepared For</div>
-                                    <div className="bold">{meta.recipient_name || 'Client'}</div>
-                                    {meta.bs_date && (
-                                        <div className="text-xs font-mono muted">
-                                            {meta.bs_date} BS ({meta.bill_date})
+                            {(unlocked || meta.expires_at) && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-[var(--bg-2)] rounded-lg p-3.5 border border-[var(--line)]">
+                                    {unlocked && (
+                                        <>
+                                            <div>
+                                                <div className="text-xs muted">Document</div>
+                                                <div className="bold">{unlocked.title}</div>
+                                                <div className="text-xs font-mono muted">{unlocked.file_name}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-xs muted">Prepared For</div>
+                                                <div className="bold">{unlocked.recipient_name || 'Client'}</div>
+                                                {unlocked.bs_date && (
+                                                    <div className="text-xs font-mono muted">
+                                                        {unlocked.bs_date} BS ({unlocked.bill_date})
+                                                    </div>
+                                                )}
+                                            </div>
+                                            {unlocked.amount_npr && (
+                                                <div>
+                                                    <div className="text-xs muted">Bill Amount</div>
+                                                    <div className="bold font-mono">
+                                                        {formatMoney(unlocked.amount_npr, 'NPR')}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
+                                    {meta.expires_at && (
+                                        <div>
+                                            <div className="text-xs muted">Link Valid Until</div>
+                                            <div className="text-xs font-mono">
+                                                {new Date(meta.expires_at).toLocaleString()}
+                                            </div>
                                         </div>
                                     )}
                                 </div>
-                                {meta.amount_npr && (
-                                    <div>
-                                        <div className="text-xs muted">Bill Amount</div>
-                                        <div className="bold font-mono">{formatMoney(meta.amount_npr, 'NPR')}</div>
-                                    </div>
-                                )}
-                                {meta.expires_at && (
-                                    <div>
-                                        <div className="text-xs muted">Link Valid Until</div>
-                                        <div className="text-xs font-mono">
-                                            {new Date(meta.expires_at).toLocaleString()}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
+                            )}
 
                             {meta.status !== 'active' ? (
                                 <div className="alert alert--bad flex items-center gap-2">
