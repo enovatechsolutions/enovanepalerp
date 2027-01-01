@@ -113,7 +113,7 @@ class ExpenseClaimController extends Controller
             'items.*.subtotal_npr' => ['required', 'numeric', 'gt:0'],
             'items.*.tax_rate_id' => ['nullable', 'integer', 'exists:tax_rates,id'],
             'items.*.vat_claimability' => ['nullable', 'in:full,partial,none'],
-            'items.*.claimable_ratio' => ['nullable', 'numeric', 'min:0', 'max:1'],
+            'items.*.claimable_ratio' => ['nullable', 'numeric'],
             'items.*.tds_category_id' => ['nullable', 'integer', 'exists:tds_categories,id'],
         ]);
 

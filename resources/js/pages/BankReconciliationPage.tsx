@@ -5,16 +5,8 @@ import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { NewStmtLine, readBankStatementCsv } from '../lib/bankStatementCsv';
 import { Account, BankAccount, BankStatementLineRow, BankStatementRow } from '../types';
-
-interface NewStmtLine {
-    transaction_date: string;
-    reference_no: string;
-    description: string;
-    debit_amount: string;
-    credit_amount: string;
-    running_balance: string;
-}
 
 interface UnmatchedBookLine {
     id: number;
@@ -81,7 +73,7 @@ export function BankReconciliationPage() {
     const [adjAccountId, setAdjAccountId] = useState('');
     const [adjExplanation, setAdjExplanation] = useState('');
 
-    const loadAll = () => {
+    const loadAll = (statementId = selectedDetail?.statement.id) => {
         apiRequest<{ data: BankAccount[] }>('/bank-accounts').then((r) => {
             const nonCash = r.data.filter((b) => !b.is_cash && b.is_active);
             setBanks(nonCash);
@@ -95,11 +87,8 @@ export function BankReconciliationPage() {
         });
         apiRequest<{ data: BankStatementRow[] }>('/bank-statements').then((r) => {
             setStatements(r.data);
-            if (selectedDetail) {
-                loadDetail(selectedDetail.statement.id);
-            } else if (r.data[0]) {
-                loadDetail(r.data[0].id);
-            }
+            const shownId = statementId ?? r.data[0]?.id;
+            if (shownId) loadDetail(shownId);
         });
     };
 
@@ -117,39 +106,20 @@ export function BankReconciliationPage() {
         if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
-            const text = String(reader.result ?? '');
-            const rows = text
-                .split(/\r?\n/)
-                .map((r) => r.trim())
-                .filter(Boolean);
-            if (rows.length < 2) {
-                setError('CSV must have a header row and at least 1 transaction row (date,description,reference,debit,credit,balance).');
-                return;
+            setError(null);
+            setNotice(null);
+            try {
+                const parsed = readBankStatementCsv(String(reader.result ?? ''), todayIso());
+                setLines(parsed);
+                setFromDate(parsed[0].transaction_date);
+                setToDate(parsed[parsed.length - 1].transaction_date);
+                if (parsed[parsed.length - 1].running_balance) {
+                    setClosingBal(parsed[parsed.length - 1].running_balance);
+                }
+                setNotice(`Parsed ${parsed.length} bank statement line(s) from CSV.`);
+            } catch (err) {
+                setError(err instanceof Error ? err.message : 'Failed to read the CSV.');
             }
-            const parsed: NewStmtLine[] = [];
-            for (let i = 1; i < rows.length; i += 1) {
-                const cols = rows[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-                if (cols.length < 5) continue;
-                parsed.push({
-                    transaction_date: cols[0] || todayIso(),
-                    description: cols[1] || `Statement Line ${i}`,
-                    reference_no: cols[2] || '',
-                    debit_amount: cols[3] || '0',
-                    credit_amount: cols[4] || '0',
-                    running_balance: cols[5] || '',
-                });
-            }
-            if (parsed.length === 0) {
-                setError('No valid transaction rows parsed from CSV.');
-                return;
-            }
-            setLines(parsed);
-            setFromDate(parsed[0].transaction_date);
-            setToDate(parsed[parsed.length - 1].transaction_date);
-            if (parsed[parsed.length - 1].running_balance) {
-                setClosingBal(parsed[parsed.length - 1].running_balance);
-            }
-            setNotice(`Parsed ${parsed.length} bank statement line(s) from CSV.`);
         };
         reader.readAsText(file);
     };
@@ -159,7 +129,7 @@ export function BankReconciliationPage() {
         setError(null);
         setNotice(null);
         try {
-            const res = await apiRequest<{ data: BrsDetailPayload; auto_matched_count: number }>('/bank-statements', {
+            const res = await apiRequest<{ data: Pick<BrsDetailPayload, 'statement'>; auto_matched_count: number }>('/bank-statements', {
                 method: 'POST',
                 body: JSON.stringify({
                     bank_account_id: Number(bankId),
@@ -178,9 +148,9 @@ export function BankReconciliationPage() {
                     })),
                 }),
             });
-            setSelectedDetail(res.data);
             setNotice(`Statement saved. Auto-matched ${res.auto_matched_count} line(s) with GL.`);
-            loadAll();
+            setAdjustLine(null);
+            loadAll(res.data.statement.id);
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to create bank statement.');
         }
@@ -276,7 +246,10 @@ export function BankReconciliationPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="chead mb-0">
                             <h2>Import / Enter Bank Statement</h2>
-                            <p>Upload a CSV (`date,description,reference,debit,credit,balance`) or enter statement lines manually.</p>
+                            <p>
+                                Upload a CSV (`date,description,reference,debit,credit,balance`) or enter statement lines manually. In the CSV, write
+                                amounts without commas, or in quotes.
+                            </p>
                         </div>
                         <label className="btn btn--sm cursor-pointer">
                             <Upload className="w-3.5 h-3.5" /> Import CSV

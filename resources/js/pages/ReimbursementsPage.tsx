@@ -33,7 +33,7 @@ interface ClaimLineForm {
     subtotal_npr: string;
     tax_rate_id: string;
     vat_claimability: 'full' | 'partial' | 'none';
-    claimable_ratio: string;
+    claimable_percent: string;
     tds_category_id: string;
 }
 
@@ -54,7 +54,7 @@ const emptyLine = (date: string): ClaimLineForm => ({
     subtotal_npr: '0',
     tax_rate_id: '',
     vat_claimability: 'none',
-    claimable_ratio: '1',
+    claimable_percent: '40',
     tds_category_id: '',
 });
 
@@ -244,7 +244,7 @@ export function ReimbursementsPage() {
                         subtotal_npr: Number(l.subtotal_npr),
                         tax_rate_id: l.tax_rate_id ? Number(l.tax_rate_id) : null,
                         vat_claimability: l.invoice_type === 'full_tax_invoice' ? l.vat_claimability : 'none',
-                        claimable_ratio: l.vat_claimability === 'partial' ? Number(l.claimable_ratio) : 1,
+                        claimable_ratio: l.vat_claimability === 'partial' ? Number(l.claimable_percent) / 100 : 1,
                         tds_category_id: l.tds_category_id ? Number(l.tds_category_id) : null,
                     })),
                 }),
@@ -773,6 +773,22 @@ export function ReimbursementsPage() {
                                                                 <option value="partial">VAT Partial Claim</option>
                                                                 <option value="none">VAT Non-Claimable (0%)</option>
                                                             </select>
+                                                        )}
+                                                        {line.vat_claimability === 'partial' && (
+                                                            <label className="inline-flex items-center gap-1.5 font-medium">
+                                                                Claimable Share
+                                                                <input
+                                                                    required
+                                                                    type="number"
+                                                                    step="0.01"
+                                                                    min="0.01"
+                                                                    max="99.99"
+                                                                    value={line.claimable_percent}
+                                                                    onChange={(e) => updateLine(idx, { claimable_percent: e.target.value })}
+                                                                    className="input input--sm text-right font-mono w-24"
+                                                                />
+                                                                %
+                                                            </label>
                                                         )}
                                                     </>
                                                 )}

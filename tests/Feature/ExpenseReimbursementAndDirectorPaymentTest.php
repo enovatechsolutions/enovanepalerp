@@ -14,6 +14,8 @@ use App\Models\User;
 use App\Models\Vendor;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ExpenseReimbursementAndDirectorPaymentTest extends TestCase
@@ -280,5 +282,76 @@ class ExpenseReimbursementAndDirectorPaymentTest extends TestCase
             ]);
 
         $vatRes->assertStatus(422);
+    }
+
+    public function test_a_partial_vat_claim_claims_its_share_and_adds_the_rest_to_the_expense(): void
+    {
+        $claim = $this->postTaxInvoiceClaim(['vat_claimability' => 'partial', 'claimable_ratio' => 0.4])
+            ->assertCreated()
+            ->assertJsonPath('data.claimable_vat_amount_npr', '520.0000')
+            ->assertJsonPath('data.non_claimable_vat_amount_npr', '780.0000');
+
+        $debits = ExpenseClaim::findOrFail($claim->json('data.id'))->journalEntry->lines
+            ->where('debit_npr', '>', 0)
+            ->mapWithKeys(fn ($line) => [$line->account->code => $line->debit_npr])
+            ->all();
+
+        $this->assertEquals(['5110' => '10780.0000', '1200' => '520.0000'], $debits);
+    }
+
+    /**
+     * @return array<string, array{array<string, int|float>}>
+     */
+    public static function partialClaimsWithoutAShare(): array
+    {
+        return [
+            'share not entered' => [[]],
+            'all of the VAT' => [['claimable_ratio' => 1]],
+            'nothing of the VAT' => [['claimable_ratio' => 0]],
+            'more than all of the VAT' => [['claimable_ratio' => 1.5]],
+            'less than nothing of the VAT' => [['claimable_ratio' => -0.05]],
+        ];
+    }
+
+    /**
+     * @param  array<string, int|float>  $share
+     */
+    #[DataProvider('partialClaimsWithoutAShare')]
+    public function test_a_partial_vat_claim_is_refused_without_a_share_between_nothing_and_all(array $share): void
+    {
+        $response = $this->postTaxInvoiceClaim(['vat_claimability' => 'partial', ...$share])->assertUnprocessable();
+
+        $this->assertStringContainsString('share of the VAT', $response->json('message'));
+        $this->assertSame(0, ExpenseClaim::count());
+    }
+
+    /**
+     * An approved claim for a full tax invoice of 10,000 + 1,300 VAT.
+     *
+     * @param  array<string, mixed>  $vatClaim
+     */
+    private function postTaxInvoiceClaim(array $vatClaim): TestResponse
+    {
+        return $this->actingAs(User::where('email', 'accounts@example.test')->firstOrFail(), 'sanctum')
+            ->postJson('/api/v1/expense-claims', [
+                'claim_type' => 'director_personal_payment',
+                'claimant_name' => 'Maya Rai',
+                'claim_date' => '2026-08-25',
+                'title' => 'Car Service',
+                'director_fund_source' => 'personal_bank_transfer',
+                'approve_immediately' => true,
+                'items' => [[
+                    'expense_account_id' => Account::where('code', '5110')->firstOrFail()->id,
+                    'vendor_name' => 'Auto Works',
+                    'vendor_pan' => '600999888',
+                    'vendor_invoice_no' => 'INV-12',
+                    'invoice_type' => 'full_tax_invoice',
+                    'payment_method_by_claimant' => 'bank_transfer',
+                    'description' => 'Car service',
+                    'subtotal_npr' => 10000,
+                    'tax_rate_id' => TaxRate::where('code', 'VAT-13')->firstOrFail()->id,
+                    ...$vatClaim,
+                ]],
+            ]);
     }
 }

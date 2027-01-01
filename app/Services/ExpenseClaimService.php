@@ -513,7 +513,7 @@ class ExpenseClaimService
 
             // VAT Act Sec 17 & Rules 17-18: Only Full Tax Invoice in Company's PAN/name allows Input VAT Credit
             $claimability = (string) ($row['vat_claimability'] ?? ($invoiceType === ExpenseClaimItem::INVOICE_FULL_TAX ? 'full' : 'none'));
-            $ratio = $claimability === 'full' ? '1.0000' : ($claimability === 'partial' ? (string) ($row['claimable_ratio'] ?? '0.5000') : '0.0000');
+            $ratio = $claimability === 'full' ? '1.0000' : ($claimability === 'partial' ? Money::normalize($row['claimable_ratio'] ?? 0, 4) : '0.0000');
 
             if ($invoiceType === ExpenseClaimItem::INVOICE_ABBREVIATED_TAX) {
                 $claimability = 'none';
@@ -536,6 +536,10 @@ class ExpenseClaimService
             } elseif ($invoiceType !== ExpenseClaimItem::INVOICE_FULL_TAX) {
                 $claimability = 'none';
                 $ratio = '0.0000';
+            }
+
+            if ($claimability === 'partial' && (Money::lte($ratio, '0', 4) || Money::gte($ratio, '1', 4))) {
+                throw new InvalidArgumentException("Enter the claimable share of the VAT of {$vendorName}: more than 0% and less than 100%.");
             }
 
             $claimableVat = '0.00';

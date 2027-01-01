@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ban, CheckCircle2, Printer, X } from 'lucide-react';
 import { AttachmentCell } from '../components/AttachmentCell';
+import { DepositTdsDialog } from '../components/DepositTdsDialog';
 import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
@@ -123,6 +124,7 @@ export function PaymentsPage() {
     const [tdsEntries, setTdsEntries] = useState<TdsRow[]>([]);
     const [warning, setWarning] = useState<string | null>(null);
     const [certTds, setCertTds] = useState<TdsRow | null>(null);
+    const [depositingTds, setDepositingTds] = useState<TdsRow | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const [partyId, setPartyId] = useState('');
@@ -343,27 +345,6 @@ export function PaymentsPage() {
             load();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to mark cheque bounced');
-        }
-    };
-
-    const settleTds = async (row: TdsRow) => {
-        const voucher = window.prompt('Enter IRD e-TDS Deposit Voucher Number:');
-        if (!voucher) return;
-        const defaultBank = banks.find((b) => b.currency_code === 'NPR');
-        if (!defaultBank) return;
-        setError(null);
-        try {
-            await apiRequest(`/tds-entries/${row.id}/settle`, {
-                method: 'POST',
-                body: JSON.stringify({
-                    bank_account_id: defaultBank.id,
-                    settlement_date: todayIso,
-                    voucher_no: voucher,
-                }),
-            });
-            load();
-        } catch (err) {
-            setError(err instanceof ApiError ? err.message : 'Failed to settle TDS');
         }
     };
 
@@ -1019,7 +1000,14 @@ export function PaymentsPage() {
                                                         </button>
                                                     )}
                                                     {canManageTds && t.status === 'pending' && t.direction === 'payable' && (
-                                                        <button type="button" onClick={() => settleTds(t)} className="btn btn--sm">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setError(null);
+                                                                setDepositingTds(t);
+                                                            }}
+                                                            className="btn btn--sm"
+                                                        >
                                                             Deposit to IRD
                                                         </button>
                                                     )}
@@ -1176,6 +1164,19 @@ export function PaymentsPage() {
                         </div>
                     </form>
                 </div>
+            )}
+
+            {depositingTds && (
+                <DepositTdsDialog
+                    tds={depositingTds}
+                    banks={banks}
+                    depositDate={todayIso}
+                    onClose={() => setDepositingTds(null)}
+                    onDeposited={() => {
+                        setDepositingTds(null);
+                        load();
+                    }}
+                />
             )}
 
             {certTds && (
