@@ -8,11 +8,14 @@ use App\Models\BankAccount;
 use App\Models\Client;
 use App\Models\Employee;
 use App\Models\EmployeeTaxDeclaration;
+use App\Models\FinalSettlement;
 use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
 use App\Models\PayrollItem;
+use App\Models\PayrollPayment;
 use App\Models\PayrollRun;
+use App\Models\PayrollStatutoryDeposit;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Models\Vendor;
@@ -483,6 +486,64 @@ class StatutoryTaxFiguresTest extends TestCase
         return ['accrued only' => [false], 'paid at once' => [true]];
     }
 
+    public function test_payroll_journal_entries_cannot_be_reversed_from_the_journals_page(): void
+    {
+        $bankAccountId = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail()->id;
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-09-16']);
+        $firstMonth = $this->generatePayroll($employee, '2083-04');
+        $this->approvePayroll($firstMonth);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+        $this->api('POST', "/payroll-items/{$firstMonth->json('data.items.0.id')}/pay", [
+            'bank_account_id' => $bankAccountId,
+            'payment_date' => '2026-08-16',
+            'amount_npr' => $firstMonth->json('data.items.0.net_salary_payable_npr'),
+            'payment_method' => 'bank_transfer',
+        ])->assertCreated();
+        $this->api('POST', '/payroll-deposits', [
+            'bs_period' => '2083-04',
+            'deposit_type' => 'income_tax_tds',
+            'amount_npr' => 1000,
+            'deposit_date' => '2026-08-16',
+            'bank_account_id' => $bankAccountId,
+            'voucher_or_etds_ref' => 'ETDS-1',
+        ])->assertCreated();
+        $this->settle($employee, '2026-09-16', ['bank_account_id' => $bankAccountId]);
+
+        $entries = JournalEntry::whereNotNull('source_type')->get();
+        $this->assertEqualsCanonicalizing(
+            [PayrollRun::class, PayrollRun::class, PayrollPayment::class, PayrollStatutoryDeposit::class, FinalSettlement::class, FinalSettlement::class],
+            $entries->pluck('source_type')->all(),
+        );
+        foreach ($entries as $entry) {
+            $this->assertPayrollEntryIsNotReversible($entry);
+        }
+    }
+
+    public function test_reversal_of_a_payroll_cannot_be_undone_from_the_journals_page(): void
+    {
+        $payrollRun = $this->generatePayroll($this->createEmployeeWithContract(), '2083-04');
+        $this->approvePayroll($payrollRun);
+        $this->reversePayroll($payrollRun)->assertOk();
+
+        $this->assertPayrollEntryIsNotReversible(JournalEntry::whereNotNull('reverses_entry_id')->sole());
+    }
+
+    public function test_journal_entries_outside_payroll_stay_reversible(): void
+    {
+        $entry = $this->api('POST', '/journal-entries', [
+            'entry_date' => '2026-08-16',
+            'description' => 'Bank charge',
+            'post_immediately' => true,
+            'lines' => [
+                ['account_id' => Account::where('code', '5120')->firstOrFail()->id, 'debit_npr' => 100, 'credit_npr' => 0],
+                ['account_id' => Account::where('code', '1020')->firstOrFail()->id, 'debit_npr' => 0, 'credit_npr' => 100],
+            ],
+        ])->assertCreated();
+
+        $this->api('GET', "/journal-entries/{$entry->json('data.id')}")->assertJsonPath('data.belongs_to_payroll', false);
+        $this->reverseJournalEntry($entry->json('data.id'))->assertCreated();
+    }
+
     public function test_payroll_approved_after_the_final_settlement_can_be_reversed(): void
     {
         $employee = $this->createEmployeeWithContract(['end_date' => '2026-08-16']);
@@ -876,6 +937,26 @@ class StatutoryTaxFiguresTest extends TestCase
     private function approvePayroll(TestResponse $payrollRun): void
     {
         $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/approve")->assertOk();
+    }
+
+    private function reverseJournalEntry(int $journalEntryId): TestResponse
+    {
+        return $this->api('POST', "/journal-entries/{$journalEntryId}/reverse", [
+            'reversal_date' => '2026-09-16',
+            'reason' => 'Mistake',
+        ]);
+    }
+
+    private function assertPayrollEntryIsNotReversible(JournalEntry $entry): void
+    {
+        $response = $this->reverseJournalEntry($entry->id)->assertUnprocessable();
+
+        $this->assertStringContainsString($entry->entry_number, $response->json('message'));
+        $this->assertSame(JournalEntry::STATUS_POSTED, $entry->fresh()->status);
+        $this->api('GET', "/journal-entries/{$entry->id}")->assertJsonPath('data.belongs_to_payroll', true);
+        $this->assertTrue(
+            collect($this->api('GET', '/journal-entries')->json('data'))->firstWhere('id', $entry->id)['belongs_to_payroll']
+        );
     }
 
     private function reversePayroll(TestResponse $payrollRun): TestResponse

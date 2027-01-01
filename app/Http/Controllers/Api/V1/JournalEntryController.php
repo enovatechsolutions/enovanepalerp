@@ -54,6 +54,7 @@ class JournalEntryController extends Controller
         $entries->each(function (JournalEntry $entry) use ($sourcesByKey): void {
             $source = $this->lookupSource($entry, $sourcesByKey);
             $entry->setAttribute('source_summary', $this->buildSourceSummary($entry, $source));
+            $entry->setAttribute('belongs_to_payroll', $entry->belongsToPayroll());
         });
 
         return response()->json(['data' => $entries]);
@@ -79,6 +80,7 @@ class JournalEntryController extends Controller
 
         $journalEntry->setAttribute('source_summary', $this->buildSourceSummary($journalEntry, $source));
         $journalEntry->setAttribute('source_detail', $this->buildSourceDetail($journalEntry, $source));
+        $journalEntry->setAttribute('belongs_to_payroll', $journalEntry->belongsToPayroll());
 
         return response()->json([
             'data' => $journalEntry,
@@ -130,6 +132,13 @@ class JournalEntryController extends Controller
             'reversal_date' => ['required', 'date'],
             'reason' => ['required', 'string', 'max:300'],
         ]);
+
+        if ($journalEntry->belongsToPayroll()) {
+            return response()->json([
+                'message' => "{$journalEntry->entry_number} belongs to payroll and cannot be reversed here. "
+                    .'Reverse the payroll run or salary payment on the Payroll page. For a final settlement or a tax deposit, post a correcting journal entry.',
+            ], 422);
+        }
 
         try {
             $reversal = $this->journalService->reverseEntry(

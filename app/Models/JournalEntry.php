@@ -16,6 +16,13 @@ class JournalEntry extends Model
 
     public const STATUS_REVERSED = 'reversed';
 
+    public const PAYROLL_SOURCES = [
+        PayrollRun::class,
+        PayrollPayment::class,
+        PayrollStatutoryDeposit::class,
+        FinalSettlement::class,
+    ];
+
     protected $fillable = [
         'entry_number',
         'entry_date',
@@ -66,6 +73,11 @@ class JournalEntry extends Model
                 throw new LogicException('Posted or reversed journal entries cannot be deleted.');
             }
         });
+    }
+
+    public function belongsToPayroll(): bool
+    {
+        return in_array($this->source_type, self::PAYROLL_SOURCES, true);
     }
 
     public function lines(): HasMany

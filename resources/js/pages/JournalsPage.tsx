@@ -285,6 +285,7 @@ interface JournalEntry {
     attachments?: AttachmentRecord[];
     source_summary?: SourceSummary;
     source_detail?: SourceDetail | null;
+    belongs_to_payroll?: boolean;
 }
 
 interface LedgerRow {
@@ -1557,7 +1558,12 @@ export function JournalsPage() {
                                     Post Entry
                                 </button>
                             )}
-                            {activeDetail.status === 'posted' && canReverse && (
+                            {activeDetail.status === 'posted' && canReverse && activeDetail.belongs_to_payroll && (
+                                <span className="mr-auto text-[12.5px]" style={{ color: 'var(--muted)' }}>
+                                    Payroll entries cannot be reversed here. Use the Payroll page.
+                                </span>
+                            )}
+                            {activeDetail.status === 'posted' && canReverse && !activeDetail.belongs_to_payroll && (
                                 <button
                                     type="button"
                                     onClick={() => reverseEntry(activeDetail.id)}
