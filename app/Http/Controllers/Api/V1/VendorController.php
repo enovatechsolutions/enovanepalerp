@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Vendor;
 use App\Services\AuditLogger;
+use App\Support\RecordCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -54,8 +55,7 @@ class VendorController extends Controller
         ]);
 
         if (empty($validated['code'])) {
-            $next = (Vendor::max('id') ?? 0) + 1;
-            $validated['code'] = sprintf('VN-%04d', $next);
+            $validated['code'] = RecordCode::next(Vendor::class, 'code', 'VN-');
         }
 
         $vendor = Vendor::create($validated);

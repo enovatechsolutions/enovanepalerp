@@ -11,7 +11,7 @@ class AuditLogController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = AuditLog::with('user:id,name,email')->orderByDesc('id');
+        $query = AuditLog::with('user:id,name')->orderByDesc('id');
 
         if ($request->filled('event')) {
             $query->where('event', 'like', '%'.$request->string('event')->toString().'%');

@@ -11,6 +11,7 @@ use App\Models\FiscalYear;
 use App\Models\IrdReminderLog;
 use App\Models\User;
 use App\Support\BikramSambatCalendar;
+use App\Support\CompanyContext;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
@@ -22,10 +23,13 @@ class IrdReminderService
     public function __construct(
         private readonly NepalVatReportService $vatReportService,
         private readonly AuditLogger $auditLogger,
+        private readonly CompanyContext $context,
+        private readonly CompanySender $sender,
     ) {}
 
     /**
      * Resolve deduplicated recipient emails from Admin/Accountant users and custom email list.
+     * People keep their role when they leave the company, so the membership must be active too.
      *
      * @param  array<int, string>|null  $overrideEmails
      * @return array<int, string>
@@ -48,6 +52,7 @@ class IrdReminderService
 
         if ($settings->ird_reminder_notify_roles) {
             $roleUsers = User::where('is_active', true)
+                ->whereHas('memberships', fn ($q) => $q->where('company_id', $this->context->id())->where('is_active', true))
                 ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'accountant']))
                 ->pluck('email')
                 ->all();
@@ -167,8 +172,7 @@ class IrdReminderService
         }
 
         return [
-            'company_name' => $settings?->company_name ?? 'Enova ERP',
-            'company_legal_name' => $settings?->legal_name ?? 'Enova Tech Solution Pvt. Ltd.',
+            ...$this->sender->details(),
             'pan_number' => $settings?->pan_number,
             'today_ad' => $adDate,
             'today_bs' => $bs['formatted'],
@@ -183,7 +187,7 @@ class IrdReminderService
             'pending_remittances' => $pendingRemittances,
             'other_due_filings' => $otherDueFilings,
             'has_pending_filings' => $hasPendingMonthly || ! empty($otherDueFilings),
-            'portal_sheet_url' => rtrim((string) config('app.url'), '/').'/ird-filing',
+            'portal_sheet_url' => rtrim((string) config('app.url'), '/').'/ird-filing?company='.$this->context->currentOrFail()->ulid,
         ];
     }
 

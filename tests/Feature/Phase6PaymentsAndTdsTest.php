@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Vendor;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class Phase6PaymentsAndTdsTest extends TestCase
@@ -129,6 +130,54 @@ class Phase6PaymentsAndTdsTest extends TestCase
             ->assertJsonPath('data.fx_gain_loss_npr', '1500.0000');
 
         $this->assertSame('137000.0000', $rcpt->json('data.journal_entry.total_debit_npr'));
+    }
+
+    public function test_a_payment_is_booked_in_the_currency_of_its_document_whatever_the_bank_uses(): void
+    {
+        $this->actingAs(User::where('email', 'accounts@example.test')->firstOrFail(), 'sanctum');
+        $bankNpr = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->firstOrFail();
+        $bankUsd = BankAccount::where('currency_code', 'USD')->firstOrFail();
+        $client = Client::create(['code' => 'CL-FX', 'name' => 'Harbour Ltd.', 'client_type' => 'foreign_export', 'country' => 'Australia', 'currency_code' => 'USD']);
+        $vendor = Vendor::create(['code' => 'VN-FX', 'name' => 'Cloud Inc.', 'vendor_type' => 'non_resident', 'is_non_resident' => true, 'country' => 'Ireland', 'currency_code' => 'USD']);
+
+        $invoices = [];
+        $bills = [];
+        foreach (['USD' => 140, 'NPR' => 1] as $currency => $rate) {
+            $document = ['currency_code' => $currency, 'exchange_rate' => $rate, 'post_immediately' => true, 'items' => [['description' => 'Work', 'quantity' => 1, 'unit_price' => 1000]]];
+            $invoices[$currency] = $this->postJson('/api/v1/sales-invoices', [...$document, 'client_id' => $client->id, 'invoice_date' => '2026-11-30', 'supply_type' => 'export_zero_rated'])->assertCreated()->json('data');
+            $bills[$currency] = $this->postJson('/api/v1/purchase-invoices', [...$document, 'vendor_id' => $vendor->id, 'vendor_invoice_number' => "C-{$currency}", 'bill_date' => '2026-11-30', 'purchase_type' => 'expense'])->assertCreated()->json('data');
+        }
+
+        $receive = fn (string $document, array $data): TestResponse => $this->postJson('/api/v1/payments/receipts', [
+            'client_id' => $client->id,
+            'payment_date' => '2026-11-30',
+            'allocations' => [['sales_invoice_id' => $invoices[$document]['id'], 'cash_amount' => 100]],
+            ...$data,
+        ]);
+        $pay = fn (string $document, array $data): TestResponse => $this->postJson('/api/v1/payments/disbursements', [
+            'vendor_id' => $vendor->id,
+            'payment_date' => '2026-11-30',
+            'allocations' => [['purchase_invoice_id' => $bills[$document]['id'], 'cash_amount' => 100]],
+            ...$data,
+        ]);
+
+        // Counting dollars as rupees, or rupees as dollars, would book a gain or loss that never happened.
+        $receive('USD', ['bank_account_id' => $bankNpr->id])->assertUnprocessable()
+            ->assertExactJson(['message' => "Invoice {$invoices['USD']['invoice_number']} is in USD, so the payment must be entered in USD, not in NPR."]);
+        $receive('NPR', ['bank_account_id' => $bankUsd->id, 'exchange_rate' => 137])->assertUnprocessable();
+        $pay('USD', ['bank_account_id' => $bankNpr->id])->assertUnprocessable()
+            ->assertExactJson(['message' => "Bill {$bills['USD']['bill_number']} is in USD, so the payment must be entered in USD, not in NPR."]);
+        $pay('NPR', ['bank_account_id' => $bankUsd->id, 'exchange_rate' => 137])->assertUnprocessable();
+        $this->assertDatabaseCount('payments', 0);
+
+        $receive('USD', ['bank_account_id' => $bankNpr->id, 'currency_code' => 'USD', 'exchange_rate' => 137])->assertCreated()
+            ->assertJsonPath('data.base_net_cash_npr', '13700.0000')->assertJsonPath('data.fx_gain_loss_npr', '-300.0000');
+        $receive('NPR', ['bank_account_id' => $bankUsd->id, 'currency_code' => 'NPR'])->assertCreated()
+            ->assertJsonPath('data.base_net_cash_npr', '100.0000')->assertJsonPath('data.fx_gain_loss_npr', '0.0000');
+        $pay('USD', ['bank_account_id' => $bankNpr->id, 'currency_code' => 'USD', 'exchange_rate' => 137])->assertCreated()
+            ->assertJsonPath('data.base_net_cash_npr', '13700.0000')->assertJsonPath('data.fx_gain_loss_npr', '300.0000');
+        $pay('NPR', ['bank_account_id' => $bankUsd->id, 'currency_code' => 'NPR'])->assertCreated()
+            ->assertJsonPath('data.base_net_cash_npr', '100.0000')->assertJsonPath('data.fx_gain_loss_npr', '0.0000');
     }
 
     public function test_vendor_bill_tds_creates_payable_entry_and_ird_settlement_clears_liability(): void

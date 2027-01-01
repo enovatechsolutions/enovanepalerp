@@ -5,7 +5,7 @@ import { apiRequest, ApiError } from '../lib/api';
 import { FiscalPeriod, FiscalYear } from '../types';
 
 export function FiscalYearsPage() {
-    const { hasPermission } = useAuth();
+    const { hasPermission, refreshSession } = useAuth();
     const canManage = hasPermission('fiscal_years.manage');
     const [years, setYears] = useState<FiscalYear[]>([]);
     const [startBsYear, setStartBsYear] = useState('2084');
@@ -36,6 +36,7 @@ export function FiscalYearsPage() {
     const activateYear = async (id: number) => {
         await apiRequest(`/fiscal-years/${id}/activate`, { method: 'POST' });
         load();
+        refreshSession().catch(() => {});
     };
 
     const togglePeriodLock = async (period: FiscalPeriod, field: 'is_closed' | 'is_vat_locked') => {

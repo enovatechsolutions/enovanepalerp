@@ -45,7 +45,7 @@ class PaymentService
                 ? '1.00000000'
                 : (string) ($data['exchange_rate'] ?? ExchangeRate::resolveRate($currency, $effectiveDate));
 
-            $validated = $this->validateReceiptAllocations($client, $data['allocations'], $fxRate);
+            $validated = $this->validateReceiptAllocations($client, $data['allocations'], $currency, $fxRate);
             $totalCash = $validated['total_cash'];
             $totalTds = $validated['total_tds'];
             $baseCashNpr = Money::toBaseNpr($totalCash, $fxRate, 2);
@@ -126,7 +126,7 @@ class PaymentService
                 ? '1.00000000'
                 : (string) ($data['exchange_rate'] ?? ExchangeRate::resolveRate($currency, $effectiveDate));
 
-            $validated = $this->validateDisbursementAllocations($vendor, $data['allocations'], $fxRate);
+            $validated = $this->validateDisbursementAllocations($vendor, $data['allocations'], $currency, $fxRate);
             $totalCash = $validated['total_cash'];
             $baseCashNpr = Money::toBaseNpr($totalCash, $fxRate, 2);
             $fxGainLossNpr = Money::sub($validated['total_ap_cleared_npr'], $baseCashNpr, 2);
@@ -228,7 +228,7 @@ class PaymentService
                     'tds_category_id' => $a->tds_category_id,
                 ])->all();
 
-                $revalidated = $this->validateReceiptAllocations($client, $allocInput, $fxRate);
+                $revalidated = $this->validateReceiptAllocations($client, $allocInput, $currency, $fxRate);
                 $baseCashNpr = Money::toBaseNpr($revalidated['total_cash'], $fxRate, 2);
                 $baseTdsNpr = Money::toBaseNpr($revalidated['total_tds'], $fxRate, 2);
                 $fxGainLossNpr = Money::sub(Money::add($baseCashNpr, $baseTdsNpr, 2), $revalidated['total_ar_cleared_npr'], 2);
@@ -259,7 +259,7 @@ class PaymentService
                     'cash_amount' => $a->cash_allocated_amount,
                 ])->all();
 
-                $revalidated = $this->validateDisbursementAllocations($vendor, $allocInput, $fxRate);
+                $revalidated = $this->validateDisbursementAllocations($vendor, $allocInput, $currency, $fxRate);
                 $baseCashNpr = Money::toBaseNpr($revalidated['total_cash'], $fxRate, 2);
                 $fxGainLossNpr = Money::sub($revalidated['total_ap_cleared_npr'], $baseCashNpr, 2);
 
@@ -535,7 +535,7 @@ class PaymentService
      * @param  array<int, array<string, mixed>>  $allocations
      * @return array{total_cash: string, total_tds: string, total_ar_cleared_npr: string, records: array<int, array<string, mixed>>}
      */
-    private function validateReceiptAllocations(Client $client, array $allocations, string $fxRate): array
+    private function validateReceiptAllocations(Client $client, array $allocations, string $currency, string $fxRate): array
     {
         $totalCash = '0.00';
         $totalTds = '0.00';
@@ -547,6 +547,7 @@ class PaymentService
             if ($invoice->status !== SalesInvoice::STATUS_POSTED || $invoice->client_id !== $client->id) {
                 throw new LogicException("Invoice {$invoice->invoice_number} is invalid or not posted for this client.");
             }
+            $this->assertPaidInDocumentCurrency("Invoice {$invoice->invoice_number}", $invoice->currency_code, $currency);
 
             $cashAlloc = Money::round($alloc['cash_amount'], 2);
             $tdsAlloc = Money::round($alloc['tds_amount'] ?? '0', 2);
@@ -598,7 +599,7 @@ class PaymentService
      * @param  array<int, array<string, mixed>>  $allocations
      * @return array{total_cash: string, total_ap_cleared_npr: string, records: array<int, array<string, mixed>>}
      */
-    private function validateDisbursementAllocations(Vendor $vendor, array $allocations, string $fxRate): array
+    private function validateDisbursementAllocations(Vendor $vendor, array $allocations, string $currency, string $fxRate): array
     {
         $totalCash = '0.00';
         $totalApClearedNpr = '0.00';
@@ -609,6 +610,7 @@ class PaymentService
             if ($bill->status !== PurchaseInvoice::STATUS_POSTED || $bill->vendor_id !== $vendor->id) {
                 throw new LogicException("Bill {$bill->bill_number} is invalid or not posted for this vendor.");
             }
+            $this->assertPaidInDocumentCurrency("Bill {$bill->bill_number}", $bill->currency_code, $currency);
 
             $cashAlloc = Money::round($alloc['cash_amount'], 2);
             if (Money::lte($cashAlloc, '0')) {
@@ -645,6 +647,20 @@ class PaymentService
             'total_ap_cleared_npr' => $totalApClearedNpr,
             'records' => $records,
         ];
+    }
+
+    /**
+     * The amounts are subtracted from the balance of the document, so they are in its currency, whatever the bank uses.
+     *
+     * @throws InvalidArgumentException when they are not, because the difference would be booked as an exchange gain or loss
+     */
+    private function assertPaidInDocumentCurrency(string $document, string $documentCurrency, string $paymentCurrency): void
+    {
+        if ($documentCurrency !== $paymentCurrency) {
+            throw new InvalidArgumentException(
+                "{$document} is in {$documentCurrency}, so the payment must be entered in {$documentCurrency}, not in {$paymentCurrency}."
+            );
+        }
     }
 
     /**

@@ -27,7 +27,7 @@ class FiscalYearController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'start_bs_year' => ['required', 'integer', 'min:2075', 'max:2089'],
+            'start_bs_year' => ['required', 'integer', 'between:'.FiscalYearService::FIRST_START_YEAR.','.FiscalYearService::LAST_START_YEAR],
             'activate' => ['boolean'],
         ]);
 

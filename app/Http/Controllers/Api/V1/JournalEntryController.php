@@ -70,8 +70,8 @@ class JournalEntryController extends Controller
             'fiscalPeriod',
             'reversesEntry:id,entry_number,entry_date,bs_date,description,status',
             'reversedByEntry:id,entry_number,entry_date,bs_date,description,status',
-            'creator:id,name,email',
-            'poster:id,name,email',
+            'creator:id,name',
+            'poster:id,name',
             'attachments',
         ]);
 

@@ -1,96 +1,116 @@
 import React, { useEffect, useState } from 'react';
+import { EditPersonDialog } from '../components/EditPersonDialog';
+import { InvitationLinkCard } from '../components/InvitationLinkCard';
 import { PageHeader } from '../components/PageHeader';
+import { ResetPasswordDialog } from '../components/ResetPasswordDialog';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError } from '../lib/api';
-import { Role, User } from '../types';
+import { CompanyPerson, NewInvitation, OpenInvitation, Role } from '../types';
+
+const EMPTY_FORM = { name: '', email: '', phone: '', designation: '', password: '', role_ids: [] as number[] };
 
 export function UsersPage() {
-    const { hasPermission } = useAuth();
+    const { user, company, hasPermission, refreshSession } = useAuth();
     const canManage = hasPermission('users.manage');
-    const [users, setUsers] = useState<User[]>([]);
+    const companyName = company?.company_name ?? '';
+    const [people, setPeople] = useState<CompanyPerson[]>([]);
     const [roles, setRoles] = useState<Role[]>([]);
+    const [invitations, setInvitations] = useState<OpenInvitation[]>([]);
+    const [newInvitation, setNewInvitation] = useState<NewInvitation | null>(null);
+    const [editTarget, setEditTarget] = useState<CompanyPerson | null>(null);
+    const [resetTarget, setResetTarget] = useState<CompanyPerson | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
-    const [resetUserTarget, setResetUserTarget] = useState<User | null>(null);
-    const [resetPassword, setResetPassword] = useState('');
-    const [resetConfirm, setResetConfirm] = useState('');
-    const [resetError, setResetError] = useState<string | null>(null);
-    const [resetSaving, setResetSaving] = useState(false);
-    const [form, setForm] = useState({
-        name: '',
-        email: '',
-        phone: '',
-        designation: '',
-        password: '',
-        role_ids: [] as number[],
-    });
+    const [saving, setSaving] = useState(false);
+    const [form, setForm] = useState(EMPTY_FORM);
 
-    const load = () => {
-        apiRequest<{ data: User[] }>('/users').then((r) => setUsers(r.data));
-        apiRequest<{ data: Role[] }>('/roles').then((r) => setRoles(r.data));
+    const showError = (err: unknown, fallback: string) => setError(err instanceof ApiError ? err.message : fallback);
+
+    const load = async () => {
+        try {
+            const [peopleRes, rolesRes, invitationsRes] = await Promise.all([
+                apiRequest<{ data: CompanyPerson[] }>('/users'),
+                apiRequest<{ data: Role[] }>('/roles'),
+                apiRequest<{ data: OpenInvitation[] }>('/company-invitations'),
+            ]);
+            setPeople(peopleRes.data);
+            setRoles(rolesRes.data);
+            setInvitations(invitationsRes.data);
+        } catch (err) {
+            showError(err, 'Failed to load the users');
+        }
     };
 
     useEffect(() => {
         load();
     }, []);
 
+    /** A change of the own row can change the own menu and rights, which come from the session. */
+    const reloadAfterChangeOf = (person: CompanyPerson) => {
+        load();
+        if (person.id === user?.id) {
+            refreshSession().catch(() => {});
+        }
+    };
+
+    const clearMessages = () => {
+        setError(null);
+        setMessage(null);
+    };
+
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
-        setError(null);
+        clearMessages();
+        setNewInvitation(null);
+        setSaving(true);
         try {
-            await apiRequest('/users', {
+            const res = await apiRequest<{ data: CompanyPerson | null; invitation: NewInvitation | null }>('/users', {
                 method: 'POST',
-                body: JSON.stringify(form),
+                body: JSON.stringify({ ...form, password: form.password || null }),
             });
-            setForm({ name: '', email: '', phone: '', designation: '', password: '', role_ids: [] });
+            setForm(EMPTY_FORM);
+            setNewInvitation(res.invitation);
+            if (res.data) {
+                setMessage(`${res.data.name} can now sign in to ${companyName}.`);
+            }
             load();
         } catch (err) {
-            setError(err instanceof ApiError ? err.message : 'Failed to create user');
-        }
-    };
-
-    const toggleActive = async (u: User) => {
-        await apiRequest(`/users/${u.id}`, {
-            method: 'PUT',
-            body: JSON.stringify({ is_active: !u.is_active }),
-        });
-        load();
-    };
-
-    const openResetModal = (u: User) => {
-        setResetUserTarget(u);
-        setResetPassword('');
-        setResetConfirm('');
-        setResetError(null);
-    };
-
-    const submitResetPassword = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!resetUserTarget) return;
-        setResetError(null);
-        setMessage(null);
-        if (resetPassword.length < 8) {
-            setResetError('Password must be at least 8 characters.');
-            return;
-        }
-        if (resetPassword !== resetConfirm) {
-            setResetError('Password confirmation does not match.');
-            return;
-        }
-        setResetSaving(true);
-        try {
-            await apiRequest(`/users/${resetUserTarget.id}`, {
-                method: 'PUT',
-                body: JSON.stringify({ password: resetPassword }),
-            });
-            setMessage(`Password updated for ${resetUserTarget.name} (${resetUserTarget.email}). Any other signed-in devices have been signed out.`);
-            setResetUserTarget(null);
-            setResetPassword('');
-            setResetConfirm('');
-        } catch (err) {
-            setResetError(err instanceof ApiError ? err.message : 'Failed to reset password.');
+            showError(err, 'Failed to create user');
         } finally {
-            setResetSaving(false);
+            setSaving(false);
+        }
+    };
+
+    const toggleActive = async (person: CompanyPerson) => {
+        const question =
+            person.id === user?.id
+                ? `Block yourself in ${companyName}? You lose access to this company at once.`
+                : `Block ${person.name} in ${companyName}? The person loses access to this company at once.`;
+        if (person.is_active && !window.confirm(question)) return;
+        clearMessages();
+        try {
+            await apiRequest(`/users/${person.id}`, {
+                method: 'PUT',
+                body: JSON.stringify({ is_active: !person.is_active }),
+            });
+            reloadAfterChangeOf(person);
+        } catch (err) {
+            showError(err, 'Failed to change the access');
+        }
+    };
+
+    const cancelInvitation = async (invitation: OpenInvitation) => {
+        if (!window.confirm(`Cancel the invitation for ${invitation.email}? The link stops working.`)) return;
+        clearMessages();
+        try {
+            await apiRequest(`/company-invitations/${invitation.id}`, { method: 'DELETE' });
+            if (newInvitation?.id === invitation.id) {
+                setNewInvitation(null);
+            }
+            setMessage(`The invitation for ${invitation.email} was cancelled.`);
+            load();
+        } catch (err) {
+            showError(err, 'Failed to cancel the invitation');
         }
     };
 
@@ -98,21 +118,38 @@ export function UsersPage() {
         <div className="space-y-6">
             <PageHeader
                 title="Users, Roles & Permissions"
-                subtitle="Internal staff accounts and role-based accounting authorizations."
+                subtitle={`Staff of ${companyName} and their role-based accounting authorizations.`}
             />
 
-            {error && <div className="alert alert--bad">{error}</div>}
+            {message && (
+                <div role="status" className="alert alert--good">
+                    {message}
+                </div>
+            )}
+            {error && (
+                <div role="alert" className="alert alert--bad">
+                    {error}
+                </div>
+            )}
+
+            {newInvitation && <InvitationLinkCard invitation={newInvitation} onClose={() => setNewInvitation(null)} />}
 
             {canManage && (
                 <form onSubmit={handleCreate} className="card space-y-4">
                     <div className="chead mb-0">
                         <h2>Add Staff User</h2>
-                        <p>Provision a new staff login with assigned role permissions.</p>
+                        <p>
+                            A new email gets a login at once. If the email already has a login on this server, you get an
+                            invitation link instead and the password is not used.
+                        </p>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                        <div className="md:col-span-3">
-                            <label className="field-label">Full Name *</label>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-name">
+                                Full Name *
+                            </label>
                             <input
+                                id="new-user-name"
                                 required
                                 placeholder="e.g. Sita Sharma"
                                 value={form.name}
@@ -120,40 +157,65 @@ export function UsersPage() {
                                 className="input w-full"
                             />
                         </div>
-                        <div className="md:col-span-3">
-                            <label className="field-label">Work Email *</label>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-email">
+                                Work Email *
+                            </label>
                             <input
+                                id="new-user-email"
                                 required
                                 type="email"
-                                placeholder="e.g. accounts@example.test"
+                                placeholder="e.g. name@company.com"
                                 value={form.email}
                                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                                 className="input w-full"
                             />
                         </div>
-                        <div className="md:col-span-2">
-                            <label className="field-label">Designation</label>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-phone">
+                                Phone
+                            </label>
                             <input
+                                id="new-user-phone"
+                                placeholder="e.g. 98XXXXXXXX"
+                                value={form.phone}
+                                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-designation">
+                                Designation
+                            </label>
+                            <input
+                                id="new-user-designation"
                                 placeholder="e.g. Senior Accountant"
                                 value={form.designation}
                                 onChange={(e) => setForm({ ...form, designation: e.target.value })}
                                 className="input w-full"
                             />
                         </div>
-                        <div className="md:col-span-2">
-                            <label className="field-label">Password (min 8) *</label>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-password">
+                                Password for a New Login (min 8)
+                            </label>
                             <input
-                                required
+                                id="new-user-password"
                                 type="password"
+                                minLength={8}
+                                autoComplete="new-password"
                                 placeholder="Minimum 8 chars"
                                 value={form.password}
                                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                                 className="input w-full"
                             />
                         </div>
-                        <div className="md:col-span-2">
-                            <label className="field-label">Role *</label>
+                        <div className="md:col-span-4">
+                            <label className="field-label" htmlFor="new-user-role">
+                                Role *
+                            </label>
                             <select
+                                id="new-user-role"
                                 required
                                 value={form.role_ids[0] ?? ''}
                                 onChange={(e) => setForm({ ...form, role_ids: e.target.value ? [Number(e.target.value)] : [] })}
@@ -168,54 +230,79 @@ export function UsersPage() {
                             </select>
                         </div>
                     </div>
-                    <button type="submit" className="btn btn--primary">
-                        Create User
+                    <button type="submit" disabled={saving} className="btn btn--primary">
+                        {saving ? 'Adding…' : 'Add User'}
                     </button>
                 </form>
             )}
 
             <section className="card card--flush">
                 <div className="table-wrap">
-                    {message && <div className="alert alert--good mb-3">{message}</div>}
                     <table className="table table--stack">
                         <thead>
                             <tr>
                                 <th>Name</th>
                                 <th>Email</th>
+                                <th className="hide-sm">Phone</th>
                                 <th className="hide-sm">Designation</th>
-                                <th className="hide-sm">Roles</th>
+                                <th>Roles</th>
                                 <th>Status</th>
-                                <th className="text-right">Actions</th>
+                                {canManage && <th className="r">Actions</th>}
                             </tr>
                         </thead>
                         <tbody>
-                            {users.map((u) => (
-                                <tr key={u.id}>
-                                    <td className="m-main">{u.name}</td>
-                                    <td className="muted m-sub">{u.email}</td>
-                                    <td className="muted hide-sm">{u.designation ?? '—'}</td>
-                                    <td className="m-end">{u.roles.map((r) => r.name).join(', ')}</td>
+                            {people.map((person) => (
+                                <tr key={person.id}>
+                                    <td className="m-main">{person.name}</td>
+                                    <td className="muted m-sub">{person.email ?? '—'}</td>
+                                    <td className="muted hide-sm">{person.phone ?? '—'}</td>
+                                    <td className="muted hide-sm">{person.designation ?? '—'}</td>
+                                    <td className="m-end">{person.roles.map((r) => r.name).join(', ')}</td>
                                     <td className="m-tag">
                                         <button
                                             type="button"
                                             disabled={!canManage}
-                                            onClick={() => toggleActive(u)}
-                                            className={`pill cursor-pointer ${u.is_active ? 'pill--good' : 'pill--plain'}`}
+                                            onClick={() => toggleActive(person)}
+                                            title={
+                                                canManage
+                                                    ? person.is_active
+                                                        ? `Block ${person.name}`
+                                                        : `Give ${person.name} access again`
+                                                    : undefined
+                                            }
+                                            className={`pill cursor-pointer ${person.is_active ? 'pill--good' : 'pill--plain'}`}
                                         >
-                                            {u.is_active ? 'Active' : 'Inactive'}
+                                            {person.is_active ? 'Active' : 'Inactive'}
                                         </button>
                                     </td>
-                                    <td className="text-right">
-                                        {canManage && (
-                                            <button
-                                                type="button"
-                                                onClick={() => openResetModal(u)}
-                                                className="btn btn--sm"
-                                            >
-                                                Reset Password
-                                            </button>
-                                        )}
-                                    </td>
+                                    {canManage && (
+                                        <td className="r m-act">
+                                            <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                                                {person.can_manage_login ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setResetTarget(person)}
+                                                        aria-label={`Reset password of ${person.name}`}
+                                                        className="btn btn--sm"
+                                                    >
+                                                        Reset Password
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                                                        Manages own login
+                                                    </span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditTarget(person)}
+                                                    aria-label={`Edit ${person.name}`}
+                                                    className="btn btn--sm"
+                                                >
+                                                    Edit
+                                                </button>
+                                            </div>
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
                         </tbody>
@@ -223,74 +310,84 @@ export function UsersPage() {
                 </div>
             </section>
 
-            {resetUserTarget && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="reset-password-title">
-                    <div className="card w-full max-w-md space-y-4 p-5">
-                        <div className="flex items-start justify-between gap-3">
-                            <div>
-                                <h3 id="reset-password-title" className="text-base font-semibold">
-                                    Reset User Password
-                                </h3>
-                                <p className="muted text-xs">
-                                    {resetUserTarget.name} ({resetUserTarget.email})
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setResetUserTarget(null)}
-                                className="btn btn--sm"
-                                aria-label="Close"
-                            >
-                                Cancel
-                            </button>
+            {invitations.length > 0 && (
+                <section className="card card--flush">
+                    <div className="card__head">
+                        <div>
+                            <h2>Open Invitations</h2>
+                            <p>
+                                A link is shown only once. For a new link, add the person again with the same email; the earlier
+                                link then stops working.
+                            </p>
                         </div>
-
-                        {resetError && <div className="alert alert--bad">{resetError}</div>}
-
-                        <form onSubmit={submitResetPassword} className="space-y-3">
-                            <div>
-                                <label className="label" htmlFor="reset-new-password">
-                                    New Password
-                                </label>
-                                <input
-                                    id="reset-new-password"
-                                    type="password"
-                                    className="input w-full"
-                                    value={resetPassword}
-                                    onChange={(e) => setResetPassword(e.target.value)}
-                                    minLength={8}
-                                    required
-                                    autoComplete="new-password"
-                                    placeholder="Minimum 8 characters"
-                                />
-                            </div>
-                            <div>
-                                <label className="label" htmlFor="reset-confirm-password">
-                                    Confirm Password
-                                </label>
-                                <input
-                                    id="reset-confirm-password"
-                                    type="password"
-                                    className="input w-full"
-                                    value={resetConfirm}
-                                    onChange={(e) => setResetConfirm(e.target.value)}
-                                    minLength={8}
-                                    required
-                                    autoComplete="new-password"
-                                    placeholder="Re-enter password"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setResetUserTarget(null)} className="btn btn--sm">
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={resetSaving} className="btn btn--sm btn--primary">
-                                    {resetSaving ? 'Updating...' : 'Update Password'}
-                                </button>
-                            </div>
-                        </form>
                     </div>
-                </div>
+                    <div className="table-wrap">
+                        <table className="table table--stack">
+                            <thead>
+                                <tr>
+                                    <th>Email</th>
+                                    <th className="hide-sm">Designation</th>
+                                    <th>Roles</th>
+                                    <th>Valid Until</th>
+                                    <th className="hide-sm">Invited By</th>
+                                    {canManage && <th className="r">Actions</th>}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {invitations.map((invitation) => (
+                                    <tr key={invitation.id}>
+                                        <td className="m-main">{invitation.email}</td>
+                                        <td className="muted hide-sm">{invitation.designation ?? '—'}</td>
+                                        <td className="m-end">{invitation.roles.join(', ')}</td>
+                                        <td className="muted m-sub">{new Date(invitation.expires_at).toLocaleString()}</td>
+                                        <td className="muted hide-sm">{invitation.invited_by?.name ?? 'Server operator'}</td>
+                                        {canManage && (
+                                            <td className="r m-act">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => cancelInvitation(invitation)}
+                                                    aria-label={`Cancel the invitation for ${invitation.email}`}
+                                                    className="btn btn--sm btn--danger"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </td>
+                                        )}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            )}
+
+            {editTarget && (
+                <EditPersonDialog
+                    person={editTarget}
+                    roles={roles}
+                    companyName={companyName}
+                    onClose={() => setEditTarget(null)}
+                    onSaved={() => {
+                        clearMessages();
+                        setMessage(`Changes to ${editTarget.name} were saved.`);
+                        setEditTarget(null);
+                        reloadAfterChangeOf(editTarget);
+                    }}
+                />
+            )}
+
+            {resetTarget && (
+                <ResetPasswordDialog
+                    person={resetTarget}
+                    onClose={() => setResetTarget(null)}
+                    onSaved={() => {
+                        clearMessages();
+                        setMessage(
+                            `Password updated for ${resetTarget.name} (${resetTarget.email}). Any other signed-in devices have been signed out.`
+                        );
+                        setResetTarget(null);
+                    }}
+                />
             )}
         </div>
     );

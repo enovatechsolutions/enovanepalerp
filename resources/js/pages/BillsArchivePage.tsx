@@ -6,7 +6,7 @@ import { QuickSharedBillForm } from '../components/QuickSharedBillForm';
 import { ShareBillModal, ShareTargetAttachment } from '../components/ShareBillModal';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest, ApiError, formatMoney, getAuthToken } from '../lib/api';
+import { apiRequest, ApiError, downloadAttachment, formatMoney } from '../lib/api';
 import { BillArchiveRow, Client, FiscalYear } from '../types';
 
 export function BillsArchivePage() {
@@ -71,18 +71,11 @@ export function BillsArchivePage() {
     const periods = fiscalYears.flatMap((fy) => fy.periods || []);
 
     const handleDownload = async (row: BillArchiveRow) => {
-        const token = getAuthToken();
-        const res = await fetch(`/api/v1/attachments/${row.attachment_id}/download`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = row.file_name;
-        a.click();
-        URL.revokeObjectURL(url);
+        try {
+            await downloadAttachment(row.attachment_id, row.file_name);
+        } catch (err) {
+            window.alert(err instanceof ApiError ? err.message : 'File download failed');
+        }
     };
 
     const deleteStandalone = async (row: BillArchiveRow) => {

@@ -1,16 +1,25 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
+import { StartMessage, StartShell } from '../components/StartShell';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { localPath } from '../lib/links';
 
 export function LoginPage() {
-    const { login } = useAuth();
-    const navigate = useNavigate();
+    const { user, loading, login } = useAuth();
+    const location = useLocation();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+
+    if (loading) {
+        return <StartMessage>Loading…</StartMessage>;
+    }
+    if (user) {
+        return <Navigate to={localPath(location.state?.from)} replace />;
+    }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -18,7 +27,6 @@ export function LoginPage() {
         setSubmitting(true);
         try {
             await login(email, password);
-            navigate('/');
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Unable to sign in.');
         } finally {
@@ -27,64 +35,56 @@ export function LoginPage() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center p-4" style={{ background: 'var(--bg)' }}>
-            <div className="w-full max-w-md card p-8">
-                <div className="flex items-center gap-3 mb-6">
-                    <div className="brand-mark">
-                        <Lock className="w-4 h-4" />
-                    </div>
-                    <div>
-                        <h1 className="text-[20px] font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
-                            Enova Tech Solution
-                        </h1>
-                        <p className="text-[12.5px] font-medium" style={{ color: 'var(--muted)' }}>
-                            Internal Business & Accounting System
-                        </p>
-                    </div>
+        <StartShell icon={<Lock className="w-4 h-4" />} title="Enova ERP" subtitle="Business & Accounting System">
+            {error && (
+                <div role="alert" className="alert alert--bad mb-4">
+                    {error}
                 </div>
+            )}
 
-                {error && (
-                    <div
-                        className="mb-4 rounded-[11px] px-4 py-3 text-sm font-medium"
-                        style={{ background: 'var(--bad-soft)', color: 'var(--bad)' }}
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                    <label
+                        htmlFor="login-email"
+                        className="block text-[12.5px] font-semibold mb-1.5"
+                        style={{ color: 'var(--ink-2)' }}
                     >
-                        {error}
-                    </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    <div>
-                        <label className="block text-[12.5px] font-semibold mb-1.5" style={{ color: 'var(--ink-2)' }}>
-                            Work Email
-                        </label>
-                        <input
-                            type="email"
-                            required
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="you@company.com"
-                            autoComplete="email"
-                            className="input w-full"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-[12.5px] font-semibold mb-1.5" style={{ color: 'var(--ink-2)' }}>
-                            Password
-                        </label>
-                        <input
-                            type="password"
-                            required
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="Enter password"
-                            className="input w-full"
-                        />
-                    </div>
-                    <button type="submit" disabled={submitting} className="btn btn--primary w-full mt-2">
-                        {submitting ? 'Signing in…' : 'Sign In'}
-                    </button>
-                </form>
-            </div>
-        </div>
+                        Work Email
+                    </label>
+                    <input
+                        id="login-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@company.com"
+                        autoComplete="email"
+                        className="input w-full"
+                    />
+                </div>
+                <div>
+                    <label
+                        htmlFor="login-password"
+                        className="block text-[12.5px] font-semibold mb-1.5"
+                        style={{ color: 'var(--ink-2)' }}
+                    >
+                        Password
+                    </label>
+                    <input
+                        id="login-password"
+                        type="password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter password"
+                        autoComplete="current-password"
+                        className="input w-full"
+                    />
+                </div>
+                <button type="submit" disabled={submitting} className="btn btn--primary w-full mt-2">
+                    {submitting ? 'Signing in…' : 'Sign In'}
+                </button>
+            </form>
+        </StartShell>
     );
 }

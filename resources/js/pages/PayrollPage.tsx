@@ -18,7 +18,7 @@ import {
 } from '../types';
 
 export function PayrollPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission } = useAuth();
     const canManage = hasPermission('payroll.manage');
     const canApprove = hasPermission('payroll.approve');
     const canPay = hasPermission('payroll.pay');
@@ -962,7 +962,10 @@ export function PayrollPage() {
                     <div className="card max-w-xl w-full space-y-4">
                         <div className="flex items-start justify-between border-b border-[var(--line)] pb-3">
                             <div>
-                                <div className="text-[11px] uppercase muted">Enova Tech Solution Pvt. Ltd. · Salary Statement</div>
+                                <div className="text-[11px] uppercase muted">
+                                    {company?.legal_name ?? company?.company_name}
+                                    {company?.pan_number && ` · PAN ${company.pan_number}`} · Salary Statement
+                                </div>
                                 <h3 className="text-[17px] font-bold">
                                     Payslip & Tax Certificate — {payslipData.run.bs_period} ({payslipData.run.payroll_number})
                                 </h3>

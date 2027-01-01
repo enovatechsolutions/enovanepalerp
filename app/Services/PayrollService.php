@@ -9,6 +9,7 @@ use App\Models\EmployeeTaxDeclaration;
 use App\Models\EmploymentContract;
 use App\Models\FinalSettlement;
 use App\Models\FiscalPeriod;
+use App\Models\FiscalYear;
 use App\Models\PayrollItem;
 use App\Models\PayrollPayment;
 use App\Models\PayrollRun;
@@ -137,7 +138,7 @@ class PayrollService
                     'employer_ssf_npr' => $employerSsf,
                     'employee_pf_npr' => $employeePf,
                     'employer_pf_gratuity_npr' => $employerPfGratuity,
-                ] = $this->retirementContributions($contract, $basicSalary, $config);
+                ] = $this->retirementContributions($contract, $basicSalary, $period->fiscalYear, $config);
 
                 $declaration = EmployeeTaxDeclaration::where('employee_id', $emp->id)
                     ->where('fiscal_year_id', $period->fiscal_year_id)
@@ -586,10 +587,14 @@ class PayrollService
      *
      * @return array{employee_ssf_npr: string, employer_ssf_npr: string, employee_pf_npr: string, employer_pf_gratuity_npr: string}
      */
-    private function retirementContributions(EmploymentContract $contract, string $basicSalary, ?PayrollStatutoryConfig $config): array
+    private function retirementContributions(EmploymentContract $contract, string $basicSalary, FiscalYear $fiscalYear, ?PayrollStatutoryConfig $config): array
     {
-        $usesSsf = $contract->apply_ssf && $config;
-        $usesPfGratuity = ! $contract->apply_ssf && $contract->apply_pf_gratuity && $config;
+        $usesSsf = $contract->apply_ssf;
+        $usesPfGratuity = ! $contract->apply_ssf && $contract->apply_pf_gratuity;
+
+        if (($usesSsf || $usesPfGratuity) && $config === null) {
+            throw new LogicException("No active SSF, provident fund and gratuity rates are set up for FY {$fiscalYear->code}, so the payroll of {$contract->employee->full_name} cannot be calculated.");
+        }
 
         return [
             'employee_ssf_npr' => $usesSsf ? Money::percent($basicSalary, $config->ssf_employee_rate, 2) : '0.00',
@@ -618,7 +623,7 @@ class PayrollService
 
         $period = $this->journalService->resolveOpenPeriod($settlementDate);
         $config = PayrollStatutoryConfig::where('fiscal_year_id', $period->fiscal_year_id)->where('is_active', true)->first();
-        $contributions = $this->retirementContributions($contract, Money::round($contract->basic_salary, 2), $config);
+        $contributions = $this->retirementContributions($contract, Money::round($contract->basic_salary, 2), $period->fiscalYear, $config);
 
         return $this->taxCalculator->calculateSettlementTax(
             employee: $contract->employee,

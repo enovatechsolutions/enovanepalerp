@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, FileText, KeyRound, Lock, Mail, ShieldAlert, Unlock } from 'lucide-react';
 import { formatMoney } from '../lib/api';
+import { usePageTitle } from '../lib/usePageTitle';
 
 interface PublicMetadata {
     company_name: string;
@@ -42,6 +43,8 @@ export function SharedBillPublicPage() {
     const [otpMessage, setOtpMessage] = useState<string | null>(null);
     const [unlockError, setUnlockError] = useState<string | null>(null);
     const [unlocked, setUnlocked] = useState<UnlockedAccess | null>(null);
+
+    usePageTitle(meta ? `${meta.company_legal_name} — Shared Bill` : 'Shared Bill');
 
     useEffect(() => {
         if (!token) return;

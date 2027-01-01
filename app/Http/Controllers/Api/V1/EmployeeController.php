@@ -12,15 +12,21 @@ use App\Models\PayrollStatutoryConfig;
 use App\Models\PayrollTaxSlab;
 use App\Services\AuditLogger;
 use App\Support\BikramSambatCalendar;
+use App\Support\CompanyContext;
 use App\Support\Money;
+use App\Support\RecordCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 class EmployeeController extends Controller
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly CompanyContext $context,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -50,7 +56,7 @@ class EmployeeController extends Controller
     {
         $validated = $request->validate([
             'employee_code' => ['nullable', 'string', 'max:30', 'unique:employees,employee_code'],
-            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'user_id' => ['nullable', 'integer', $this->activeMember()],
             'full_name' => ['required', 'string', 'max:200'],
             'gender' => ['required', 'in:male,female,other'],
             'marital_status' => ['required', 'in:single,married'],
@@ -76,8 +82,7 @@ class EmployeeController extends Controller
         ]);
 
         if (empty($validated['employee_code'])) {
-            $next = (Employee::max('id') ?? 0) + 1;
-            $validated['employee_code'] = sprintf('EMP-%04d', $next);
+            $validated['employee_code'] = RecordCode::next(Employee::class, 'employee_code', 'EMP-');
         }
 
         if (! array_key_exists('is_pan_registered', $validated)) {
@@ -106,7 +111,7 @@ class EmployeeController extends Controller
     {
         $validated = $request->validate([
             'employee_code' => ['sometimes', 'required', 'string', 'max:30', Rule::unique('employees', 'employee_code')->ignore($employee->id)],
-            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'user_id' => ['nullable', 'integer', $this->activeMember()],
             'full_name' => ['sometimes', 'required', 'string', 'max:200'],
             'gender' => ['sometimes', 'required', 'in:male,female,other'],
             'marital_status' => ['sometimes', 'required', 'in:single,married'],
@@ -203,11 +208,8 @@ class EmployeeController extends Controller
         $salaryAccountId = $validated['salary_expense_account_id']
             ?? Account::where('code', '5100')->value('id');
 
-        $next = (EmploymentContract::max('id') ?? 0) + 1;
-        $contractNumber = sprintf('EMPCON-%d-%04d', $startBs['year'], $next);
-
         $contract = EmploymentContract::create([
-            'contract_number' => $contractNumber,
+            'contract_number' => RecordCode::next(EmploymentContract::class, 'contract_number', "EMPCON-{$startBs['year']}-"),
             'employee_id' => $validated['employee_id'],
             'employment_type' => $validated['employment_type'],
             'employment_basis' => $validated['employment_basis'],
@@ -329,7 +331,7 @@ class EmployeeController extends Controller
                 'legal_notices' => [
                     'Employee PAN registration does NOT classify this engagement as a freelance/service contract.',
                     'Salary tax is computed using annualized Nepal Income Tax slabs for the active Fiscal Year (declared other-employer income included).',
-                    'Enova Tech Solution assigns work schedule, instructions, and supervision.',
+                    ($company?->company_name ?? 'The employer').' assigns work schedule, instructions, and supervision.',
                 ],
             ],
         ]);
@@ -467,5 +469,15 @@ class EmployeeController extends Controller
         $this->auditLogger->log('payroll_statutory_config.updated', $payrollStatutoryConfig, $old, $payrollStatutoryConfig->fresh()->toArray());
 
         return response()->json(['data' => $payrollStatutoryConfig->fresh('fiscalYear:id,code,name')]);
+    }
+
+    /**
+     * Memberships of all companies share one table, so the rule has to name the company.
+     */
+    private function activeMember(): Exists
+    {
+        return Rule::exists('company_user', 'user_id')
+            ->where('company_id', $this->context->id())
+            ->where('is_active', true);
     }
 }

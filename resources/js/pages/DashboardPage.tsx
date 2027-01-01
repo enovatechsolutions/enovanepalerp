@@ -148,7 +148,7 @@ function Sparkline({ points, color }: { points: number[]; color: string }) {
 }
 
 export function DashboardPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission } = useAuth();
     const canViewReports = hasPermission('reports.view');
     const canViewSales = hasPermission('sales.view');
     const canViewPurchases = hasPermission('purchases.view');
@@ -348,8 +348,9 @@ export function DashboardPage() {
                 title="Financial Overview"
                 subtitle={
                     <>
-                        {data?.company?.legal_name ?? 'Enova Tech Solution Pvt. Ltd.'} — FY{' '}
-                        {data?.company?.active_fiscal_year?.code ?? '2083/84'} BS ({data?.today_bs.month_name ?? 'Mangsir'})
+                        {company?.legal_name ?? company?.company_name} —{' '}
+                        {company?.active_fiscal_year ? `FY ${company.active_fiscal_year.code} BS` : 'No active fiscal year'}
+                        {data && ` (${data.today_bs.month_name})`}
                     </>
                 }
                 actions={
@@ -535,7 +536,7 @@ export function DashboardPage() {
                         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                             <div className="chead mb-0">
                                 <h2>Revenue vs Purchases (BS Months)</h2>
-                                <p>Active Fiscal Year {data?.company?.active_fiscal_year?.code ?? '2083/84'} in NPR</p>
+                                <p>Active Fiscal Year {company?.active_fiscal_year?.code ?? '—'} in NPR</p>
                             </div>
 
                             <div ref={segRef} className="seg" role="group" aria-label="Chart view">
@@ -722,7 +723,7 @@ export function DashboardPage() {
                         <section className="htile">
                             <div className="htile__bar" />
                             <div className="flex items-center justify-between mb-3">
-                                <span className="section-label">Nepal VAT · {data?.vat?.period_code ?? '2083-08'}</span>
+                                <span className="section-label">Nepal VAT{data?.vat && ` · ${data.vat.period_code}`}</span>
                                 <span className={`pill ${data?.vat?.status === 'finalized' ? 'pill--good' : 'pill--warn'}`}>
                                     {data?.vat?.status ?? 'draft'}
                                 </span>

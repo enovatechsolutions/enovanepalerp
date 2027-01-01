@@ -3,26 +3,23 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
-use App\Models\Role;
 use App\Models\User;
-use Database\Seeders\SystemSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Benchmark;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use Tests\SendsBearerRequests;
 use Tests\TestCase;
 
 class LoginSecurityTest extends TestCase
 {
     use RefreshDatabase;
+    use SendsBearerRequests;
 
     private const PASSWORD = 'Original-Pass-1';
 
     private const NEW_PASSWORD = 'Replaced-Pass-2';
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->seed(SystemSeeder::class);
-    }
 
     public function test_deactivating_a_user_ends_their_sessions_and_reactivating_does_not_restore_them(): void
     {
@@ -140,6 +137,34 @@ class LoginSecurityTest extends TestCase
         $this->attemptLogin('nobody@example.com', 'wrong-guess', '10.0.1.1')->assertTooManyRequests();
     }
 
+    public function test_an_address_that_the_database_takes_for_another_one_gives_no_extra_guesses(): void
+    {
+        $user = $this->createUser();
+        $user->update(['email' => 'admin@example.com']);
+
+        $this->attemptLogin('ádmin@example.com', self::PASSWORD, '10.0.0.1')->assertUnprocessable();
+        $this->assertSame(0, $user->tokens()->count());
+
+        $this->attemptLogin(' Admin@EXAMPLE.com ', self::PASSWORD, '10.0.0.2')->assertOk();
+    }
+
+    /**
+     * An answer that comes back sooner for an unknown email would tell who has an account.
+     */
+    public function test_an_unknown_email_takes_as_long_as_a_known_one(): void
+    {
+        config(['hashing.bcrypt.rounds' => 11]);
+        $this->app->forgetInstance('hash');
+        Hash::clearResolvedInstances();
+        $user = $this->createUser();
+        $shortest = fn (string $email): float => min(array_map(
+            fn (): float => Benchmark::measure(fn () => $this->attemptLogin($email, 'wrong-guess', '10.0.0.1')->assertUnprocessable()),
+            range(1, 3),
+        ));
+
+        $this->assertGreaterThan($shortest($user->email) * 0.5, $shortest('nobody@example.com'));
+    }
+
     public function test_a_successful_login_resets_the_failed_attempt_count(): void
     {
         $user = $this->createUser();
@@ -162,28 +187,35 @@ class LoginSecurityTest extends TestCase
         for ($i = 1; $i <= 14; $i++) {
             $this->attemptLogin($user->email, 'wrong-guess', "10.0.0.{$i}");
         }
-        $this->attemptLogin('nobody@example.com', 'wrong-guess', '10.0.1.1');
 
         $failed = AuditLog::where('event', 'auth.login_failed')->orderBy('id')->get();
-        $this->assertCount(11, $failed);
+        $this->assertCount(10, $failed);
         $this->assertSame($user->id, $failed->first()->auditable_id);
         $this->assertNull($failed->first()->user_id, 'A failed login is not an action by the account owner.');
         $this->assertSame('10.0.0.1', $failed->first()->ip_address);
         $this->assertSame(['email' => $user->email], $failed->first()->new_values);
-        $this->assertSame(['email' => 'nobody@example.com'], $failed->last()->new_values);
-        $this->assertNull($failed->last()->auditable_id);
 
         $blocked = AuditLog::where('event', 'auth.login_blocked')->get();
         $this->assertCount(1, $blocked);
         $this->assertSame('10.0.0.11', $blocked->first()->ip_address);
     }
 
+    /**
+     * Nobody knows to which company such an attempt belongs, so no company may read it.
+     */
+    public function test_attempts_for_an_unknown_email_go_to_the_application_log_only(): void
+    {
+        Log::spy();
+
+        $this->attemptLogin('nobody@example.com', 'wrong-guess', '10.0.1.1')->assertUnprocessable();
+
+        $this->assertSame(0, AuditLog::count());
+        Log::shouldHaveReceived('info')->once()->with('auth.login_failed for an unknown email.', ['email' => 'nobody@example.com', 'ip_address' => '10.0.1.1']);
+    }
+
     private function createUser(string $roleSlug = 'sales_ops'): User
     {
-        $user = User::factory()->create(['password' => self::PASSWORD, 'is_active' => true]);
-        $user->roles()->sync([Role::where('slug', $roleSlug)->value('id')]);
-
-        return $user;
+        return $this->createMember($this->firstCompany, $roleSlug, ['password' => self::PASSWORD]);
     }
 
     private function loginToken(User $user): string
@@ -195,18 +227,5 @@ class LoginSecurityTest extends TestCase
     {
         return $this->withServerVariables(['REMOTE_ADDR' => $ipAddress])
             ->postJson('/api/v1/auth/login', ['email' => $email, 'password' => $password]);
-    }
-
-    /**
-     * Sends a request with a real bearer token. Guards are forgotten first because the test
-     * application would otherwise keep the previous request's user.
-     *
-     * @param  array<string, mixed>  $data
-     */
-    private function requestAs(string $token, string $method, string $uri, array $data = []): TestResponse
-    {
-        $this->app['auth']->forgetGuards();
-
-        return $this->json($method, "/api/v1{$uri}", $data, ['Authorization' => "Bearer {$token}"]);
     }
 }

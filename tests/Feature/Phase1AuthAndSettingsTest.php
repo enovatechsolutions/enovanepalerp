@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
-use Database\Seeders\SystemSeeder;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -16,7 +16,7 @@ class Phase1AuthAndSettingsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(SystemSeeder::class);
+        $this->seed(DatabaseSeeder::class);
     }
 
     public function test_login_and_me_endpoint_return_user_roles_and_permissions(): void
@@ -68,6 +68,7 @@ class Phase1AuthAndSettingsTest extends TestCase
             'is_active' => true,
         ]);
         $viewer->roles()->sync([$viewerRole->id]);
+        $this->joinCompany($viewer);
 
         $this->actingAs($viewer, 'sanctum')
             ->putJson('/api/v1/company-settings', [

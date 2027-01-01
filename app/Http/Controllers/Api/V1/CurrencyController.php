@@ -16,7 +16,7 @@ class CurrencyController extends Controller
     public function index(): JsonResponse
     {
         $currencies = Currency::orderByDesc('is_base')->orderBy('code')->get();
-        $rates = ExchangeRate::orderByDesc('effective_date')->limit(50)->get();
+        $rates = ExchangeRate::orderByDesc('effective_date')->orderByDesc('id')->limit(50)->get();
 
         return response()->json([
             'currencies' => $currencies,

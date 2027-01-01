@@ -9,9 +9,11 @@ use App\Models\FiscalPeriod;
 use App\Models\TdsCategory;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\FinancialReportService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -273,5 +275,40 @@ class Phase7ReportsAndComplianceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.is_balanced', true)
             ->assertJsonPath('data.total_assets_npr', '3000.00');
+    }
+
+    public function test_the_cash_flow_statement_sorts_entries_without_a_query_for_each(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+        $bankId = BankAccount::where('currency_code', 'NPR')->where('is_cash', false)->value('coa_account_id');
+        $report = app(FinancialReportService::class);
+        $queries = [];
+
+        foreach (range(1, 3) as $round) {
+            foreach (['3010' => 500, '1500' => -200, '5110' => -30] as $code => $cash) {
+                $accountId = Account::where('code', $code)->value('id');
+                $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/journal-entries', [
+                    'entry_date' => '2026-11-30',
+                    'description' => "Entry {$round} for {$code}",
+                    'post_immediately' => true,
+                    'lines' => [
+                        ['account_id' => $cash > 0 ? $bankId : $accountId, 'debit_npr' => abs($cash), 'credit_npr' => 0],
+                        ['account_id' => $cash > 0 ? $accountId : $bankId, 'debit_npr' => 0, 'credit_npr' => abs($cash)],
+                    ],
+                ])->assertCreated();
+            }
+
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $cashFlow = $report->cashFlowStatement('2026-11-30', '2026-11-30');
+            $queries[] = count(DB::getQueryLog());
+            DB::disableQueryLog();
+        }
+
+        $this->assertSame(['-90.00', '-600.00', '1500.00'], [
+            $cashFlow['operating_cash_flow_npr'], $cashFlow['investing_cash_flow_npr'], $cashFlow['financing_cash_flow_npr'],
+        ]);
+        $this->assertSame(['financing', 'investing', 'operating', 'financing'], array_slice(array_column($cashFlow['movements'], 'category'), 0, 4));
+        $this->assertSame($queries[0], $queries[2]);
     }
 }

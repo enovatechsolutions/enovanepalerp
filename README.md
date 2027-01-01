@@ -1,6 +1,6 @@
-# Enova Tech Solution ERP
+# Enova ERP
 
-A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency invoicing, and Nepal payroll system built for Nepali businesses using **Laravel 13**, **React 19 + TypeScript**, and **MySQL**.
+A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency invoicing, and Nepal payroll system for one or many Nepali companies using **Laravel 13**, **React 19 + TypeScript**, and **MySQL**.
 
 > **Compliance Notice:** This application generates Nepal VAT registers (Schedules 7, 8, 9, and 10), IRD portal filing summaries, Annex 13 reconciliations, and payroll TDS/SSF calculations for internal accounting review and manual/authorized filing on the Inland Revenue Department (IRD) Taxpayer Portal. It is **not** an IRD-certified CBMS / e-billing system and does not submit returns automatically.
 
@@ -10,7 +10,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 
 | Layer | Technology |
 | --- | --- |
-| **Backend** | PHP `^8.3` (tested on PHP 8.5), Laravel `^13.17`, Laravel Sanctum `^4.0` |
+| **Backend** | PHP `>= 8.4.1` (tested on PHP 8.5), Laravel `^13.17`, Laravel Sanctum `^4.0` |
 | **Database** | MySQL (`enova_accounting` / `enova_accounting_test` for PHPUnit) |
 | **Frontend** | React `^19.3`, TypeScript `^7.0`, React Router `^7.18`, Tailwind CSS `^4.0`, Vite `^8.0`, Lucide Icons, GSAP |
 | **Quality & Testing** | PHPUnit `^12.5`, Laravel Pint `^1.27` |
@@ -46,7 +46,12 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
   - Run approval posts salary expense & statutory liability journals (`2310` Salary TDS/SST, `2320` SSF Payable, `2330` Festival/Gratuity).
   - Individual employee salary disbursements, payment reversals, statutory tax/SSF deposit recording with voucher/e-TDS reference, employee final settlements, and payroll summary reports.
 
-### 5. Security, RBAC, Attachments & Audit Trail
+### 5. Several Companies in One Installation
+- **Separate books**: Every company has its own accounts, records, numbering, tax rates, roles, files, and audit log. The database connection limits every query to the selected company, refuses SQL that leaves this filter out, and foreign keys refuse links between companies.
+- **One login, several companies**: A person can belong to more than one company, with different roles in each, and changes company in the sidebar.
+- **People** (`/users`): A company administrator creates logins for new people. Somebody who already has a login receives an invitation link and must accept it.
+
+### 6. Security, RBAC, Attachments & Audit Trail
 - **Authentication & Password Management**: Laravel Sanctum API tokens with configurable expiration (`SANCTUM_EXPIRATION_MINUTES`, default `480` minutes), login rate limiting per address (`throttle:10,1`) and per account (10 attempts in 15 minutes), sign-out of other devices when a password changes or an account is deactivated, self-service **Change My Password** modal (`POST /api/v1/auth/change-password`), and admin **Reset Password** UI on `/users`.
 - **Role-Based Access Control (RBAC)** (`/users`): Granular `.view`, `.create`, `.post`, `.reverse`, `.manage`, `.approve`, and `.pay` permissions across every module.
 - **Private Document Attachments**: Supports uploading and downloading vouchers/receipts tied to invoices, bills, payments, journals, employees, payroll deposits, VAT returns, and advance tax installments, with strict cross-module permission validation in `AttachmentController`.
@@ -58,22 +63,23 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 
 ```text
 app/
-├── Http/Controllers/Api/V1/   # 25 REST API v1 controllers
+├── Http/Controllers/Api/V1/   # REST API v1 controllers
 ├── Models/                    # Eloquent models (GL, VAT, TDS, Payroll, IRD compliance, RBAC)
+├── Support/Database/          # The MySQL connection that keeps companies apart
 └── Services/                  # Domain services (JournalPostingService, NepalVatReportService,
                                #   PayrollService, PayrollTaxCalculatorService, SalesService, etc.)
 database/
 ├── migrations/                # Schema migrations (Core ERP, Payroll, IRD compliance tables)
-└── seeders/                   # SystemSeeder, ChartOfAccountsSeeder, PayrollSeeder
+└── seeders/                   # Defaults of a new company, roles and permissions, demo company
 resources/js/
 ├── components/                # Layout, Command Palette, Change Password modal, PageHeader
-├── context/                   # AuthContext (token & permission state)
+├── context/                   # AuthContext (token, company & permission state)
 ├── lib/                       # API client, Bikram Sambat helper, motion utilities
-└── pages/                     # 21 SPA pages mapped in App.tsx
+└── pages/                     # SPA pages mapped in App.tsx
 routes/
 ├── api.php                    # All /api/v1/* endpoints
 └── web.php                    # SPA catch-all entry
-tests/Feature/                 # Phase 1–9 + Dashboard PHPUnit feature test suites
+tests/Feature/                 # PHPUnit feature tests
 ```
 
 ---
@@ -81,10 +87,10 @@ tests/Feature/                 # Phase 1–9 + Dashboard PHPUnit feature test su
 ## Quick Start (Local Development)
 
 ### Prerequisites
-- **PHP** `>= 8.3` with `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`
+- **PHP** `>= 8.4.1` with `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`
 - **Composer** `>= 2.x`
 - **Node.js** `>= 20.x` & **npm**
-- **MySQL** `>= 8.0` (tested with MySQL 8.4)
+- **MySQL** `>= 8.0` (tested with MySQL 8.4). MariaDB `>= 10.6` should work with `DB_CONNECTION=mariadb`, but is not tested. Other databases are refused.
 
 ### 1. Clone & Install Dependencies
 
@@ -105,8 +111,7 @@ php artisan key:generate
 Default `.env.example` database configuration:
 
 ```env
-APP_NAME="Enova Tech Solution ERP"
-APP_TIMEZONE=Asia/Kathmandu
+APP_NAME="Enova ERP"
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -125,18 +130,20 @@ GRANT ALL PRIVILEGES ON enova_accounting.* TO 'enova'@'localhost';
 GRANT ALL PRIVILEGES ON enova_accounting_test.* TO 'enova'@'localhost';
 ```
 
-### 3. Migrate & Seed Initial Data
+### 3. Create the Tables and the First Company
 
 ```bash
 php artisan migrate
-php artisan db:seed
+php artisan company:create
 ```
 
-This seeds:
-- **Chart of Accounts** (`ChartOfAccountsSeeder`) & system bank/petty-cash accounts
-- **RBAC Permissions & 4 Roles**: `admin` (Administrator), `accountant` (Accountant), `sales_ops` (Sales & Operations), `viewer` (Auditor / Viewer)
-- **Company Settings** (`Enova Tech Solution Pvt. Ltd.`), **Currencies** (`NPR`, `USD`, `EUR`, `GBP`, `AUD`, `INR`), and **Fiscal Years** (`2082/83` and active `2083/84`)
-- **Nepal Payroll Tax Slabs & Statutory Configs** (`PayrollSeeder`)
+`company:create` asks for the name, PAN, address, and first administrator. The company starts with a chart of accounts, tax rates, the current fiscal year, and four roles: `admin` (Administrator), `accountant` (Accountant), `sales_ops` (Sales & Operations), and `viewer` (Auditor / Viewer).
+
+To look around first, create the demo company instead. This works only in an installation without companies:
+
+```bash
+php artisan db:seed
+```
 
 ### 4. Build Assets & Run Servers
 
@@ -155,23 +162,35 @@ Visit `http://localhost:8000` in your browser.
 
 ---
 
-## Initial Accounts & Seeding Credentials
+## Companies and Logins
 
-Set strong initial passwords in `.env` before running `php artisan db:seed`:
+| Command | Purpose |
+| --- | --- |
+| `php artisan company:create` | Create a company with its first administrator |
+| `php artisan company:list` | Show all companies with their ids |
+| `php artisan company:invite-admin <company> <email>` | Give a company a further administrator |
+| `php artisan company:deactivate <company>` | Close a company for everybody. Its records stay |
+| `php artisan company:activate <company>` | Open it again |
+| `php artisan user:reset-password <email>` | Set a new password and end all sessions of that login |
+| `php artisan user:change-email <email> <new-email>` | Change the email of a login |
+
+Signed-in people can create companies in the app only when `COMPANY_CREATION_ENABLED=true`. `COMPANY_CREATION_LIMIT` sets how many companies one person can create.
+
+An administrator can change the name, email, and password only of somebody who belongs to no other company. Use the two `user:` commands for anybody else.
+
+Two things can be noticed across companies. An administrator who adds a person learns whether that email already has a login on this server, but not in which company. The numbers of records in web addresses and API answers are counted for the whole server, so gaps show how many records the other companies add. Invoice, journal, and other document numbers have no such gaps.
+
+The demo company has two logins. Set their passwords in `.env` before `php artisan db:seed`, or the seeder generates them and prints them once:
 
 ```env
 SEED_ADMIN_PASSWORD=your-strong-admin-password
 SEED_ACCOUNTS_PASSWORD=your-strong-accounts-password
 ```
 
-If omitted, `SystemSeeder` generates random 16-character passwords on first creation and prints them once in the seeder console output. Re-running `db:seed` uses `firstOrCreate` and will **not** overwrite existing user passwords.
-
 | Role | Email |
 | --- | --- |
 | **Administrator** (`admin`) | `admin@example.test` |
 | **Accountant** (`accountant`) | `accounts@example.test` |
-
-> **Security Tip:** Users can rotate passwords anytime using the key icon (**Change My Password**) in the sidebar footer, and administrators can reset accounts from **Users** (`/users` → **Reset Password**).
 
 ---
 
@@ -210,7 +229,9 @@ Before deploying to a live server:
    - Set `APP_URL=https://your-domain.com`
    - Set `SANCTUM_EXPIRATION_MINUTES=480` (or stricter session timeout)
    - Use strong, unique `APP_KEY` and MySQL `DB_PASSWORD`
-2. **Credentials**: Ensure unique, strong passwords are set for `admin@example.test` and `accounts@example.test` (via `SEED_ADMIN_PASSWORD` / `SEED_ACCOUNTS_PASSWORD` before initial seed or via **Change My Password** / **Users → Reset Password**).
+   - Set `TRUSTED_PROXIES` when a proxy or load balancer is in front of the server. Without it, all visitors share one address and one rate limit.
+   - Set up a real `MAIL_MAILER`. The default `log` sends nothing and writes the emails, with the passwords of shared bills and the invitation links, to `storage/logs`.
+2. **Company**: Create it with `php artisan company:create`. Do not run `php artisan db:seed`: it creates the demo company.
 3. **Caches & Assets**:
    ```bash
    npm run build
@@ -218,9 +239,40 @@ Before deploying to a live server:
    php artisan route:cache
    php artisan view:cache
    ```
-4. **HTTPS & Backups**:
+4. **Scheduler**: Run `php artisan schedule:run` every minute with cron. It sends the IRD filing reminders. No queue worker is needed.
+5. **HTTPS & Backups**:
    - Terminate TLS (HTTPS) in front of Laravel (Nginx/Caddy).
    - Schedule automated daily `mysqldump --single-transaction` backups of MySQL and encrypted backups of `storage/app/private` (uploaded voucher/tax attachments).
+6. **Updates**: Make a backup, then run:
+   ```bash
+   php artisan migrate --force
+   php artisan db:seed --class=RolesAndPermissionsSeeder --force
+   ```
+   The seeder adds new permissions to all companies and changes nothing else.
+
+### Hosting on cPanel
+
+The account needs PHP 8.4.1 or later and MySQL 8.0 or later, or MariaDB 10.6 or later. Check both before you buy it. The steps below are not yet tested on a real cPanel account.
+
+1. On your computer, run `composer install --no-dev --optimize-autoloader` and `npm run build`.
+2. Upload the project, with `vendor/`, `public/build/`, and `database/`, to a folder outside `public_html`, such as `/home/<account>/enova`. Leave out `node_modules/`, `tests/`, `.git/`, and your own `.env`.
+3. Point the document root of the domain to `/home/<account>/enova/public`. Any other root makes `.env` and the uploaded files public.
+4. In **MySQL Databases**, create a database and a user with all privileges on it.
+5. Create `.env` from `.env.example` with the production values above and the database name, user, and password. cPanel puts the account name in front of both names.
+6. In **Terminal** or over SSH:
+   ```bash
+   cd ~/enova
+   php artisan key:generate
+   php artisan migrate --force
+   php artisan company:create
+   php artisan config:cache
+   ```
+7. In **Cron Jobs**, add this entry for every minute:
+   ```bash
+   cd /home/<account>/enova && php artisan schedule:run >/dev/null 2>&1
+   ```
+
+`php` must be version 8.4.1 or later in Terminal and in cron too. Check it with `php -v`. Many hosts offer the full path, such as `/opt/cpanel/ea-php84/root/usr/bin/php`.
 
 ---
 

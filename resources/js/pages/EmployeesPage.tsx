@@ -4,7 +4,7 @@ import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest, ApiError, formatMoney, getAuthToken } from '../lib/api';
+import { apiRequest, ApiError, downloadAttachment, formatMoney } from '../lib/api';
 import {
     Account,
     Employee,
@@ -13,6 +13,14 @@ import {
     PayrollStatutoryConfig,
     PayrollTaxSlab,
 } from '../types';
+
+/** The stored value "enrolled_enova" means enrolled through the open company, whichever that is. */
+const SSF_STATUS_LABELS: Record<Employee['ssf_registration_status'], string> = {
+    not_registered: 'Not Currently Registered',
+    enrolled_enova: 'Enrolled via This Company',
+    enrolled_other_employer: 'Enrolled via Other Employer',
+    exempt_pending_review: 'Exempt / Pending Legal Review',
+};
 
 export function EmployeesPage() {
     const { hasPermission } = useAuth();
@@ -365,21 +373,6 @@ export function EmployeesPage() {
         }
     };
 
-    const downloadAttachment = async (attachmentId: number, fileName: string) => {
-        const token = getAuthToken();
-        const res = await fetch(`/api/v1/attachments/${attachmentId}/download`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = fileName;
-        a.click();
-        URL.revokeObjectURL(url);
-    };
-
     const openContractDoc = async (contractId: number) => {
         try {
             const res = await apiRequest<{ data: typeof contractDoc }>(`/employment-contracts/${contractId}/document`);
@@ -581,10 +574,11 @@ export function EmployeesPage() {
                                         onChange={(e) => setEmpForm({ ...empForm, ssf_registration_status: e.target.value })}
                                         className="select"
                                     >
-                                        <option value="not_registered">Not Currently Registered</option>
-                                        <option value="enrolled_enova">Enrolled via Enova</option>
-                                        <option value="enrolled_other_employer">Enrolled via Other Employer</option>
-                                        <option value="exempt_pending_review">Exempt / Pending Legal Review</option>
+                                        {Object.entries(SSF_STATUS_LABELS).map(([value, label]) => (
+                                            <option key={value} value={value}>
+                                                {label}
+                                            </option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
@@ -716,7 +710,7 @@ export function EmployeesPage() {
                                                         </span>
                                                         {emp.is_vat_registered ? ' · VAT' : ' · Non-VAT'}
                                                     </div>
-                                                    <div className="muted mt-0.5">SSF: {emp.ssf_registration_status.replaceAll('_', ' ')}</div>
+                                                    <div className="muted mt-0.5">SSF: {SSF_STATUS_LABELS[emp.ssf_registration_status]}</div>
                                                 </td>
                                                 <td className="hide-sm text-[12.5px]">
                                                     <div>{emp.bank_name || '—'}</div>
@@ -751,7 +745,7 @@ export function EmployeesPage() {
                                                                 <button
                                                                     key={att.id}
                                                                     type="button"
-                                                                    onClick={() => downloadAttachment(att.id, att.file_name)}
+                                                                    onClick={() => downloadAttachment(att.id, att.file_name).catch(() => setError('Failed to download the file.'))}
                                                                     className="text-[11.5px] underline flex items-center gap-1 text-left"
                                                                 >
                                                                     <Download className="w-3 h-3" /> {att.file_name}
@@ -1066,7 +1060,7 @@ export function EmployeesPage() {
                                                     <button
                                                         key={att.id}
                                                         type="button"
-                                                        onClick={() => downloadAttachment(att.id, att.file_name)}
+                                                        onClick={() => downloadAttachment(att.id, att.file_name).catch(() => setError('Failed to download the file.'))}
                                                         className="block text-[11.5px] underline mt-1"
                                                     >
                                                         {att.file_name}
@@ -1215,7 +1209,7 @@ export function EmployeesPage() {
                             </button>
                         </div>
                         <p className="text-[12.5px] muted">
-                            Record annual income & tax deducted from other employers so Enova computes the true incremental marginal tax bracket instead of flat 1%.
+                            Record annual income & tax deducted from other employers so payroll uses the true incremental marginal tax bracket instead of flat 1%.
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
                             <div>
@@ -1323,7 +1317,7 @@ export function EmployeesPage() {
                         </div>
                         <div className="grid grid-cols-2 gap-3 text-[13px]">
                             <div><strong>Employee:</strong> {contractDoc.employee.full_name} ({contractDoc.employee.employee_code})</div>
-                            <div><strong>PAN / SSF:</strong> {contractDoc.employee.pan_number || 'N/A'} / {contractDoc.employee.ssf_registration_status}</div>
+                            <div><strong>PAN / SSF:</strong> {contractDoc.employee.pan_number || 'N/A'} / {SSF_STATUS_LABELS[contractDoc.employee.ssf_registration_status]}</div>
                             <div><strong>Employment Type:</strong> {contractDoc.contract.employment_type.replaceAll('_', ' ')} ({contractDoc.contract.employment_basis.replaceAll('_', ' ')})</div>
                             <div><strong>Job Title:</strong> {contractDoc.contract.job_title}</div>
                             <div><strong>Duration:</strong> {contractDoc.contract.start_bs_date} to {contractDoc.contract.end_bs_date || 'Ongoing'}</div>

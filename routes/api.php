@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BankAccountController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
 use App\Http\Controllers\Api\V1\BillShareController;
 use App\Http\Controllers\Api\V1\ClientController;
+use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\CompanySettingController;
 use App\Http\Controllers\Api\V1\ComplianceController;
 use App\Http\Controllers\Api\V1\CurrencyController;
@@ -18,10 +19,13 @@ use App\Http\Controllers\Api\V1\ExpenseClaimController;
 use App\Http\Controllers\Api\V1\FinancialReportController;
 use App\Http\Controllers\Api\V1\FiscalYearController;
 use App\Http\Controllers\Api\V1\FixedAssetController;
+use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\PayrollController;
+use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\PublicInvitationController;
 use App\Http\Controllers\Api\V1\PurchaseController;
 use App\Http\Controllers\Api\V1\SalesController;
 use App\Http\Controllers\Api\V1\TaxRateController;
@@ -32,27 +36,40 @@ use App\Http\Controllers\Api\V1\VendorController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
-    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1,login');
 
     // Public Client Shared Bill Portal (password / OTP protected, rate limited & signed stream)
-    Route::get('/public/bill-shares/{token}', [BillShareController::class, 'publicShow'])->middleware('throttle:30,1');
-    Route::post('/public/bill-shares/{token}/request-otp', [BillShareController::class, 'publicRequestOtp'])->middleware('throttle:5,1');
-    Route::post('/public/bill-shares/{token}/unlock', [BillShareController::class, 'publicUnlock'])->middleware('throttle:8,1');
+    Route::get('/public/bill-shares/{token}', [BillShareController::class, 'publicShow'])->middleware('throttle:bill-share-show');
+    Route::post('/public/bill-shares/{token}/request-otp', [BillShareController::class, 'publicRequestOtp'])->middleware('throttle:bill-share-request-otp');
+    Route::post('/public/bill-shares/{token}/unlock', [BillShareController::class, 'publicUnlock'])->middleware('throttle:bill-share-unlock');
     Route::get('/public/bill-shares/{token}/stream', [BillShareController::class, 'publicStream'])
-        ->middleware('signed')
+        ->middleware(['signed', 'throttle:bill-share-stream'])
         ->name('public.bill-shares.stream');
 
+    // Invitations to join a company, opened from a link
+    Route::get('/public/invitations/{token}', [PublicInvitationController::class, 'show'])->middleware('throttle:30,1,invitation-show');
+    Route::post('/public/invitations/{token}/accept', [PublicInvitationController::class, 'accept'])->middleware('throttle:10,1,invitation-accept');
+
+    // Signed in, no company needed
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:10,1,change-password');
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::put('/auth/profile', [ProfileController::class, 'update']);
+        Route::post('/companies', [CompanyController::class, 'store'])->middleware('throttle:5,1,company-create');
+    });
+
+    // Everything below reads or writes the books of one company
+    Route::middleware(['auth:sanctum', 'company'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'summary']);
 
         // Users & Roles
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
         Route::get('/roles', [UserController::class, 'roles'])->middleware('permission:users.view');
-        Route::post('/users', [UserController::class, 'store'])->middleware('permission:users.manage');
-        Route::put('/users/{user}', [UserController::class, 'update'])->middleware('permission:users.manage');
+        Route::post('/users', [UserController::class, 'store'])->middleware(['permission:users.manage', 'throttle:30,1,user-create']);
+        Route::put('/users/{user}', [UserController::class, 'update'])->middleware(['permission:users.manage', 'throttle:30,1,user-update']);
+        Route::get('/company-invitations', [InvitationController::class, 'index'])->middleware('permission:users.view');
+        Route::delete('/company-invitations/{companyInvitation}', [InvitationController::class, 'destroy'])->middleware('permission:users.manage');
 
         // Company Settings
         Route::get('/company-settings', [CompanySettingController::class, 'show'])->middleware('permission:settings.view');

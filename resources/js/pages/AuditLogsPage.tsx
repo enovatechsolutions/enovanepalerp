@@ -9,7 +9,7 @@ interface AuditRow {
     auditable_id: number | null;
     ip_address: string | null;
     created_at: string;
-    user?: { name: string; email: string } | null;
+    user?: { name: string } | null;
     new_values?: Record<string, unknown> | null;
 }
 

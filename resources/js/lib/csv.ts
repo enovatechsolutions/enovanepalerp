@@ -1,3 +1,23 @@
+import { SessionCompany } from '../types';
+
+function fileNamePart(text: string): string {
+    return text
+        .toLowerCase()
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+        .slice(0, 40)
+        .replace(/^-|-$/g, '');
+}
+
+/** Tells the files of two companies apart: the PAN, or the name and the end of the company id when there is no PAN. */
+export function companyFileTag(company: SessionCompany | null): string {
+    if (!company) return '';
+
+    return (
+        fileNamePart(company.pan_number ?? '') ||
+        [fileNamePart(company.company_name), company.id.slice(-6).toLowerCase()].filter(Boolean).join('-')
+    );
+}
+
 export function downloadCsv(
     filename: string,
     headers: string[],

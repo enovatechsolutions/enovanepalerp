@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, FileText, X } from 'lucide-react';
-import { getAuthToken } from '../lib/api';
+import { downloadAttachment, fetchAttachment } from '../lib/api';
 
 interface AttachmentPreviewModalProps {
     attachment: {
@@ -29,15 +29,8 @@ export function AttachmentPreviewModal({ attachment, onClose }: AttachmentPrevie
         setError(null);
         setBlobUrl(null);
 
-        const token = getAuthToken();
-        fetch(`/api/v1/attachments/${attachment.id}/view`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        })
-            .then(async (res) => {
-                if (!res.ok) {
-                    throw new Error(`Unable to load preview (${res.status})`);
-                }
-                const blob = await res.blob();
+        fetchAttachment(attachment.id, 'view')
+            .then((blob) => {
                 if (!active) return;
                 currentUrl = URL.createObjectURL(blob);
                 setResolvedMime(attachment.mime_type || blob.type || '');
@@ -63,18 +56,11 @@ export function AttachmentPreviewModal({ attachment, onClose }: AttachmentPrevie
     if (!attachment) return null;
 
     const handleDownload = async () => {
-        const token = getAuthToken();
-        const res = await fetch(`/api/v1/attachments/${attachment.id}/download`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = attachment.file_name;
-        a.click();
-        URL.revokeObjectURL(url);
+        try {
+            await downloadAttachment(attachment.id, attachment.file_name);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Download failed');
+        }
     };
 
     const isPdf = resolvedMime.includes('pdf') || attachment.file_name.toLowerCase().endsWith('.pdf');

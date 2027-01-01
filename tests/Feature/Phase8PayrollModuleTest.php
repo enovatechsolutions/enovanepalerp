@@ -222,6 +222,12 @@ class Phase8PayrollModuleTest extends TestCase
         $this->assertEquals('24750.0000', $settle->json('data.final_payable_amount_npr'));
         $this->assertEquals('paid', $settle->json('data.status'));
 
+        $this->actingAs($accountant, 'sanctum')->getJson('/api/v1/payroll-deposits')->assertOk()
+            ->assertJsonPath('data.0.voucher_or_etds_ref', 'IRD-ETDS-2083-001')
+            ->assertJsonPath('data.0.attachments', []);
+        $this->actingAs($accountant, 'sanctum')->getJson('/api/v1/final-settlements')->assertOk()
+            ->assertJsonPath('data.0.bank_account.id', $bankNpr->id);
+
         $this->assertDatabaseHas('employment_contracts', ['id' => $contractId, 'status' => 'completed']);
         $this->assertDatabaseHas('employees', ['id' => $empId, 'employment_status' => 'completed']);
 
@@ -380,6 +386,7 @@ class Phase8PayrollModuleTest extends TestCase
             'password' => bcrypt('Viewer@12345'),
         ]);
         $viewer->roles()->attach($viewerRole->id);
+        $this->joinCompany($viewer);
 
         $this->actingAs($viewer, 'sanctum')->getJson('/api/v1/employees')->assertOk();
         $this->actingAs($viewer, 'sanctum')->getJson('/api/v1/payroll-runs')->assertOk();

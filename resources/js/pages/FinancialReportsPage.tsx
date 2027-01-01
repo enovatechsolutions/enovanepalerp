@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
+import { useAuth } from '../context/AuthContext';
 import { apiRequest, formatMoney } from '../lib/api';
 
 export function FinancialReportsPage() {
+    const { company } = useAuth();
     const [tab, setTab] = useState<'tb' | 'pl' | 'bs' | 'cf'>('tb');
-    const [fromDate, setFromDate] = useState('2026-07-17');
-    const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
+    const today = new Date().toISOString().slice(0, 10);
+    const [fromDate, setFromDate] = useState(company?.active_fiscal_year?.start_date ?? today);
+    const [toDate, setToDate] = useState(today);
 
     const [tb, setTb] = useState<{
         rows: { code: string; name: string; type: string; closing_debit_npr: string; closing_credit_npr: string }[];

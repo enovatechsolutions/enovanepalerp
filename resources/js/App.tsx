@@ -1,8 +1,13 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
+import { StartMessage } from './components/StartShell';
+import { ChooseCompanyPage } from './pages/ChooseCompanyPage';
+import { InvitationPage } from './pages/InvitationPage';
 import { LoginPage } from './pages/LoginPage';
+import { NewCompanyPage } from './pages/NewCompanyPage';
+import { SessionErrorPage } from './pages/SessionErrorPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { CompanySettingsPage } from './pages/CompanySettingsPage';
 import { FiscalYearsPage } from './pages/FiscalYearsPage';
@@ -29,20 +34,30 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 import { BillsArchivePage } from './pages/BillsArchivePage';
 import { SharedBillPublicPage } from './pages/SharedBillPublicPage';
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-    const { user, loading } = useAuth();
+interface ProtectedRouteProps {
+    children: React.ReactNode;
+    /** False for the pages that choose or create a company. */
+    needsCompany?: boolean;
+}
+
+function ProtectedRoute({ children, needsCompany = true }: ProtectedRouteProps) {
+    const { user, company, loading, sessionError } = useAuth();
+    const location = useLocation();
+
     if (loading) {
-        return (
-            <div
-                className="min-h-screen flex items-center justify-center text-sm font-medium"
-                style={{ background: 'var(--bg)', color: 'var(--muted)' }}
-            >
-                Loading Enova ERP…
-            </div>
-        );
+        return <StartMessage>Loading…</StartMessage>;
     }
+    if (sessionError) {
+        return <SessionErrorPage message={sessionError} />;
+    }
+
+    // The pages on the way pass the wanted address on, so that a link from an email survives signing in.
+    const wantedPath = location.state?.from ?? `${location.pathname}${location.search}${location.hash}`;
     if (!user) {
-        return <Navigate to="/login" replace />;
+        return <Navigate to="/login" replace state={{ from: wantedPath }} />;
+    }
+    if (needsCompany && !company) {
+        return <Navigate to="/choose-company" replace state={{ from: wantedPath }} />;
     }
     return <>{children}</>;
 }
@@ -54,6 +69,23 @@ export function App() {
                 <Routes>
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/shared-bill/:token" element={<SharedBillPublicPage />} />
+                    <Route path="/invitation/:token" element={<InvitationPage />} />
+                    <Route
+                        path="/choose-company"
+                        element={
+                            <ProtectedRoute needsCompany={false}>
+                                <ChooseCompanyPage />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="/companies/new"
+                        element={
+                            <ProtectedRoute needsCompany={false}>
+                                <NewCompanyPage />
+                            </ProtectedRoute>
+                        }
+                    />
                     <Route
                         path="/"
                         element={

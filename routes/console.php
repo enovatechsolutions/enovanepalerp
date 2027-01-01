@@ -8,7 +8,10 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('ird:send-filing-reminders')
+// Called inside the cron process. Schedule::command() would start another PHP process, which many
+// shared hosts forbid. The lock ends after an hour, so a killed run cannot stop later reminders.
+Schedule::call(fn (): bool => Artisan::call('ird:send-filing-reminders') === 0)
+    ->name('ird:send-filing-reminders')
     ->dailyAt('08:30')
     ->timezone('Asia/Kathmandu')
-    ->withoutOverlapping();
+    ->withoutOverlapping(60);

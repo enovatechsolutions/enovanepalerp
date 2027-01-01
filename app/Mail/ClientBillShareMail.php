@@ -2,16 +2,11 @@
 
 namespace App\Mail;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class ClientBillShareMail extends Mailable
+class ClientBillShareMail extends CompanyMail
 {
-    use Queueable, SerializesModels;
-
     /**
      * @param  array<string, mixed>  $payload
      */
@@ -19,12 +14,7 @@ class ClientBillShareMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $company = $this->payload['company_name'] ?? 'Company';
-        $title = $this->payload['title'] ?? 'Shared Bill';
-
-        return new Envelope(
-            subject: "[{$company}] Bill Shared With You: {$title}",
-        );
+        return $this->envelopeFrom($this->payload, "[{$this->payload['company_name']}] Bill Shared With You: {$this->payload['title']}");
     }
 
     public function content(): Content

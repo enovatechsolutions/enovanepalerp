@@ -15,6 +15,74 @@ export interface User {
     permissions: string[];
 }
 
+/** A company of the signed-in person. The id is the public id, which X-Company and links use. */
+export interface CompanyOption {
+    id: string;
+    name: string;
+    designation: string | null;
+}
+
+/** The open company. Every member sees these details, also without the permission to view the settings. */
+export interface SessionCompany {
+    id: string;
+    company_name: string;
+    legal_name: string | null;
+    pan_number: string | null;
+    vat_number: string | null;
+    active_fiscal_year: { id: number; code: string; start_date: string; end_date: string } | null;
+}
+
+/** Roles, permissions, phone and designation of the user belong to the open company. */
+export interface Session {
+    user: User;
+    company: SessionCompany | null;
+    companies: CompanyOption[];
+    can_create_company: boolean;
+}
+
+export interface SignedInSession extends Session {
+    token: string;
+}
+
+/** A person as the user list of one company shows them. */
+export interface CompanyPerson {
+    id: number;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    designation: string | null;
+    is_active: boolean;
+    can_manage_login: boolean;
+    roles: Role[];
+    created_at: string;
+}
+
+export interface OpenInvitation {
+    id: number;
+    email: string;
+    roles: string[];
+    designation: string | null;
+    expires_at: string;
+    invited_by: { id: number; name: string } | null;
+}
+
+/** The link is in this answer only. The server keeps no readable copy of it. */
+export interface NewInvitation {
+    id: number;
+    email: string;
+    url: string;
+    expires_at: string;
+    email_sent: boolean;
+}
+
+export interface PublicInvitation {
+    company_name: string;
+    email: string;
+    designation: string | null;
+    status: 'open' | 'expired' | 'used' | 'cancelled';
+    expires_at: string;
+}
+
 export interface FiscalPeriod {
     id: number;
     fiscal_year_id: number;
@@ -119,6 +187,19 @@ export interface Currency {
     decimal_places: number;
     is_base: boolean;
     is_active: boolean;
+}
+
+export interface ExchangeRate {
+    id: number;
+    from_currency: string;
+    to_currency: string;
+    rate: string;
+    effective_date: string;
+}
+
+export interface CurrencyList {
+    currencies: Currency[];
+    exchange_rates: ExchangeRate[];
 }
 
 export interface Client {

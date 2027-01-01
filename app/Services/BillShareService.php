@@ -6,15 +6,19 @@ use App\Mail\ClientBillOtpMail;
 use App\Mail\ClientBillShareMail;
 use App\Models\Attachment;
 use App\Models\BillShare;
+use App\Models\BillShareLink;
 use App\Models\Client;
 use App\Models\CompanySetting;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\SharedBill;
 use App\Support\BikramSambatCalendar;
+use App\Support\CompanyContext;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -30,7 +34,12 @@ class BillShareService
 {
     private const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly CompanyContext $context,
+        private readonly CompanySender $sender,
+        private readonly AttachmentStorage $storage,
+    ) {}
 
     public function generateRandomCode(int $length = 8): string
     {
@@ -84,19 +93,7 @@ class BillShareService
                 'created_by' => Auth::id(),
             ]);
 
-            $path = $file->store("attachments/shared_bill/{$sharedBill->id}", 'local');
-
-            $attachment = Attachment::create([
-                'attachable_type' => SharedBill::class,
-                'attachable_id' => $sharedBill->id,
-                'file_name' => $file->getClientOriginalName(),
-                'disk' => 'local',
-                'path' => $path,
-                'mime_type' => $file->getMimeType(),
-                'size_bytes' => $file->getSize(),
-                'uploaded_by' => Auth::id(),
-                'created_at' => now(),
-            ]);
+            $attachment = $this->storage->store($sharedBill, $file);
 
             $this->auditLogger->log('shared_bill.created', $sharedBill, null, [
                 'title' => $sharedBill->title,
@@ -177,6 +174,11 @@ class BillShareService
                 'require_email_otp' => $requireOtp,
                 'expires_at' => $expiresAt,
                 'shared_by' => Auth::id(),
+            ]);
+
+            BillShareLink::create([
+                'token_hash' => BillShareLink::hashToken($share->share_token),
+                'company_id' => $this->context->id(),
             ]);
 
             $this->auditLogger->log('bill_share.created', $share, null, [
@@ -288,14 +290,8 @@ class BillShareService
     public function deleteSharedBill(SharedBill $sharedBill): void
     {
         DB::transaction(function () use ($sharedBill): void {
-            $attachments = $sharedBill->attachments()->get();
-
-            foreach ($attachments as $att) {
-                BillShare::where('attachment_id', $att->id)->delete();
-                if (Storage::disk($att->disk)->exists($att->path)) {
-                    Storage::disk($att->disk)->delete($att->path);
-                }
-                $att->delete();
+            foreach ($sharedBill->attachments()->get() as $attachment) {
+                $this->storage->delete($attachment);
             }
 
             $this->auditLogger->log('shared_bill.deleted', $sharedBill, [
@@ -418,36 +414,28 @@ class BillShareService
      */
     public function publicMetadata(string $token): array
     {
-        $share = BillShare::with('attachment')
-            ->where('share_token', $token)
-            ->firstOrFail();
+        return $this->openLink($token, function (BillShare $share): array {
+            $settings = CompanySetting::current();
+            $status = $share->effectiveStatus();
+            $metadata = [
+                ...Arr::except($this->sender->details(), 'company_email'),
+                'pan_number' => $settings?->pan_number,
+                'address' => $settings?->address_line_1,
+                'phone' => $settings?->phone,
+                'status' => $status,
+            ];
 
-        $attachment = $share->attachment;
-        if (! $attachment || ! in_array($attachment->attachable_type, [SalesInvoice::class, SharedBill::class], true)) {
-            abort(404, 'Shared bill is unavailable.');
-        }
+            if ($status !== 'active') {
+                return $metadata;
+            }
 
-        $company = CompanySetting::current();
-        $status = $share->effectiveStatus();
-        $metadata = [
-            'company_name' => $company?->company_name ?? 'Enova ERP',
-            'company_legal_name' => $company?->legal_name ?? $company?->company_name ?? 'Enova ERP',
-            'pan_number' => $company?->pan_number,
-            'address' => $company?->address_line_1,
-            'phone' => $company?->phone,
-            'status' => $status,
-        ];
-
-        if ($status !== 'active') {
-            return $metadata;
-        }
-
-        return [
-            ...$metadata,
-            'expires_at' => $share->expires_at?->toIso8601String(),
-            'require_email_otp' => $share->require_email_otp,
-            'masked_email' => $share->require_email_otp ? $this->maskEmail($share->recipient_email) : null,
-        ];
+            return [
+                ...$metadata,
+                'expires_at' => $share->expires_at?->toIso8601String(),
+                'require_email_otp' => $share->require_email_otp,
+                'masked_email' => $share->require_email_otp ? $this->maskEmail($share->recipient_email) : null,
+            ];
+        });
     }
 
     /**
@@ -457,41 +445,34 @@ class BillShareService
      */
     public function requestOtp(string $token): array
     {
-        $share = BillShare::with(['attachment', 'salesInvoice', 'sharedBill'])
-            ->where('share_token', $token)
-            ->firstOrFail();
+        return $this->openLink($token, function (BillShare $share): array {
+            $this->assertShareAccessible($share);
 
-        $this->assertShareAccessible($share);
+            if (! $share->require_email_otp) {
+                throw new LogicException('This share uses an assigned access password rather than email OTP.');
+            }
 
-        if (! $share->require_email_otp) {
-            throw new LogicException('This share uses an assigned access password rather than email OTP.');
-        }
+            if (! $share->recipient_email) {
+                throw new LogicException('No recipient email is configured on this bill share.');
+            }
 
-        if (! $share->recipient_email) {
-            throw new LogicException('No recipient email is configured on this bill share.');
-        }
+            $otp = $this->generateRandomCode(6);
+            $share->update([
+                'otp_code_hash' => Hash::make($otp),
+                'otp_expires_at' => CarbonImmutable::now()->addMinutes(10),
+            ]);
 
-        $otp = $this->generateRandomCode(6);
-        $share->update([
-            'otp_code_hash' => Hash::make($otp),
-            'otp_expires_at' => CarbonImmutable::now()->addMinutes(10),
-        ]);
+            Mail::to($share->recipient_email)->send(new ClientBillOtpMail([
+                ...$this->sender->details(),
+                'title' => $this->extractDocumentDetails($share->attachment, $share)['title'],
+                'otp_code' => $otp,
+            ]));
 
-        $attachment = $share->attachment()->firstOrFail();
-        $meta = $this->extractDocumentDetails($attachment, $share);
-        $company = CompanySetting::current();
-
-        Mail::to($share->recipient_email)->send(new ClientBillOtpMail([
-            'company_name' => $company?->company_name ?? 'Enova ERP',
-            'company_legal_name' => $company?->legal_name ?? $company?->company_name ?? 'Enova ERP',
-            'title' => $meta['title'],
-            'otp_code' => $otp,
-        ]));
-
-        return [
-            'message' => 'A fresh one-time verification code has been emailed.',
-            'masked_email' => $this->maskEmail($share->recipient_email),
-        ];
+            return [
+                'message' => 'A fresh one-time verification code has been emailed.',
+                'masked_email' => $this->maskEmail($share->recipient_email),
+            ];
+        });
     }
 
     /**
@@ -501,102 +482,118 @@ class BillShareService
      */
     public function unlock(string $token, string $password, ?string $ipAddress = null): array
     {
-        $share = BillShare::with(['attachment', 'salesInvoice', 'sharedBill'])
-            ->where('share_token', $token)
-            ->firstOrFail();
+        return $this->openLink($token, function (BillShare $share) use ($password, $ipAddress): array {
+            $this->assertShareAccessible($share);
 
-        $this->assertShareAccessible($share);
+            $attachment = $share->attachment;
+            $normalizedInput = strtoupper(trim($password));
 
-        $attachment = $share->attachment;
-        if (! $attachment || ! in_array($attachment->attachable_type, [SalesInvoice::class, SharedBill::class], true)) {
-            abort(404, 'Shared bill file not found.');
-        }
+            if ($share->require_email_otp) {
+                if (! $share->otp_code_hash || ! $share->otp_expires_at || $share->otp_expires_at->isPast()) {
+                    throw new InvalidArgumentException('One-time code has expired or not been requested yet.');
+                }
 
-        $normalizedInput = strtoupper(trim($password));
+                if (! Hash::check($normalizedInput, $share->otp_code_hash) && ! Hash::check(trim($password), $share->otp_code_hash)) {
+                    throw new InvalidArgumentException('Invalid one-time verification code.');
+                }
 
-        if ($share->require_email_otp) {
-            if (! $share->otp_code_hash || ! $share->otp_expires_at || $share->otp_expires_at->isPast()) {
-                throw new InvalidArgumentException('One-time code has expired or not been requested yet.');
+                $share->otp_code_hash = null;
+                $share->otp_expires_at = null;
+            } else {
+                if (! Hash::check(trim($password), $share->password_hash) && ! Hash::check($normalizedInput, $share->password_hash)) {
+                    throw new InvalidArgumentException('Invalid access password.');
+                }
             }
 
-            if (! Hash::check($normalizedInput, $share->otp_code_hash) && ! Hash::check(trim($password), $share->otp_code_hash)) {
-                throw new InvalidArgumentException('Invalid one-time verification code.');
-            }
+            $share->view_count = $share->view_count + 1;
+            $share->last_viewed_at = now();
+            $share->last_viewed_ip = $ipAddress;
+            $share->save();
 
-            $share->otp_code_hash = null;
-            $share->otp_expires_at = null;
-        } else {
-            if (! Hash::check(trim($password), $share->password_hash) && ! Hash::check($normalizedInput, $share->password_hash)) {
-                throw new InvalidArgumentException('Invalid access password.');
-            }
-        }
+            $this->auditLogger->log('bill_share.viewed', $share, null, [
+                'attachment_id' => $attachment->id,
+                'view_count' => $share->view_count,
+                'ip_address' => $ipAddress,
+            ]);
 
-        $share->view_count = $share->view_count + 1;
-        $share->last_viewed_at = now();
-        $share->last_viewed_ip = $ipAddress;
-        $share->save();
+            $expiresAt = CarbonImmutable::now()->addMinutes(15);
 
-        $this->auditLogger->log('bill_share.viewed', $share, null, [
-            'attachment_id' => $attachment->id,
-            'view_count' => $share->view_count,
-            'ip_address' => $ipAddress,
-        ]);
-
-        $expiresAt = CarbonImmutable::now()->addMinutes(15);
-
-        return [
-            ...$this->extractDocumentDetails($attachment, $share),
-            'recipient_name' => $share->recipient_name,
-            'file_name' => $attachment->file_name,
-            'mime_type' => $attachment->mime_type,
-            'size_bytes' => $attachment->size_bytes,
-            'expires_in_minutes' => 15,
-            'view_url' => URL::temporarySignedRoute('public.bill-shares.stream', $expiresAt, [
-                'token' => $share->share_token,
-            ]),
-            'download_url' => URL::temporarySignedRoute('public.bill-shares.stream', $expiresAt, [
-                'token' => $share->share_token,
-                'download' => 1,
-            ]),
-        ];
+            return [
+                ...$this->extractDocumentDetails($attachment, $share),
+                'recipient_name' => $share->recipient_name,
+                'file_name' => $attachment->file_name,
+                'mime_type' => $attachment->mime_type,
+                'size_bytes' => $attachment->size_bytes,
+                'expires_in_minutes' => 15,
+                'view_url' => URL::temporarySignedRoute('public.bill-shares.stream', $expiresAt, [
+                    'token' => $share->share_token,
+                ]),
+                'download_url' => URL::temporarySignedRoute('public.bill-shares.stream', $expiresAt, [
+                    'token' => $share->share_token,
+                    'download' => 1,
+                ]),
+            ];
+        });
     }
 
+    /**
+     * The file is sent after this method returned, when the company is no longer selected. The
+     * response therefore takes everything it needs from the records now and only reads the file later.
+     */
     public function streamPublicFile(string $token, bool $download = false): StreamedResponse
     {
-        $share = BillShare::with('attachment')
-            ->where('share_token', $token)
-            ->firstOrFail();
+        return $this->openLink($token, function (BillShare $share) use ($download): StreamedResponse {
+            $this->assertShareAccessible($share);
 
-        $this->assertShareAccessible($share);
+            $attachment = $share->attachment;
 
-        $attachment = $share->attachment;
-        if (! $attachment || ! in_array($attachment->attachable_type, [SalesInvoice::class, SharedBill::class], true)) {
-            abort(404, 'Shared bill file not found.');
-        }
+            if (! Storage::disk($attachment->disk)->exists($attachment->path)) {
+                abort(404, 'Stored file is missing.');
+            }
 
-        if (! Storage::disk($attachment->disk)->exists($attachment->path)) {
-            abort(404, 'Stored file is missing.');
-        }
+            if ($download) {
+                $share->increment('download_count');
 
-        if ($download) {
-            $share->increment('download_count');
+                return Storage::disk($attachment->disk)->download(
+                    $attachment->path,
+                    $attachment->file_name,
+                    ['X-Content-Type-Options' => 'nosniff']
+                );
+            }
 
-            return Storage::disk($attachment->disk)->download(
+            return Storage::disk($attachment->disk)->response(
                 $attachment->path,
                 $attachment->file_name,
-                ['X-Content-Type-Options' => 'nosniff']
+                [
+                    'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+                    'Content-Disposition' => 'inline; filename="'.addslashes($attachment->file_name).'"',
+                    'X-Content-Type-Options' => 'nosniff',
+                ]
             );
-        }
+        });
+    }
 
-        return Storage::disk($attachment->disk)->response(
-            $attachment->path,
-            $attachment->file_name,
-            [
-                'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
-                'Content-Disposition' => 'inline; filename="'.addslashes($attachment->file_name).'"',
-                'X-Content-Type-Options' => 'nosniff',
-            ]
-        );
+    /**
+     * Runs a request of a public link in the company that shared the bill. Only the link decides
+     * which company that is. An unknown link and one of an inactive company get the same answer.
+     *
+     * @template TResult
+     *
+     * @param  Closure(BillShare): TResult  $callback
+     * @return TResult
+     */
+    private function openLink(string $token, Closure $callback): mixed
+    {
+        $company = BillShareLink::activeCompany($token);
+        abort_if($company === null, 404, 'Shared bill is unavailable.');
+
+        return $this->context->run($company, function () use ($token, $callback): mixed {
+            $share = BillShare::with(['attachment', 'salesInvoice', 'sharedBill'])->where('share_token', $token)->first();
+            $canBeShared = in_array($share?->attachment?->attachable_type, [SalesInvoice::class, SharedBill::class], true);
+            abort_unless($canBeShared, 404, 'Shared bill is unavailable.');
+
+            return $callback($share);
+        });
     }
 
     /**
@@ -667,11 +664,8 @@ class BillShareService
         ?string $plainPassword,
         string $shareUrl,
     ): void {
-        $company = CompanySetting::current();
-
         Mail::to($share->recipient_email)->send(new ClientBillShareMail([
-            'company_name' => $company?->company_name ?? 'Enova ERP',
-            'company_legal_name' => $company?->legal_name ?? $company?->company_name ?? 'Enova ERP',
+            ...$this->sender->details(),
             'recipient_name' => $share->recipient_name,
             'title' => $context['title'],
             'reference_no' => $context['reference_no'],

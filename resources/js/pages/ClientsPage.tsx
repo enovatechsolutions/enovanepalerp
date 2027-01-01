@@ -15,7 +15,7 @@ export function ClientsPage() {
         pan_number: '',
         email: '',
         phone: '',
-        city: 'Kathmandu',
+        city: '',
         country: 'Nepal',
         currency_code: 'NPR',
         payment_terms_days: '15',
@@ -48,7 +48,7 @@ export function ClientsPage() {
                 pan_number: '',
                 email: '',
                 phone: '',
-                city: 'Kathmandu',
+                city: '',
                 country: 'Nepal',
                 currency_code: 'NPR',
                 payment_terms_days: '15',
@@ -128,7 +128,7 @@ export function ClientsPage() {
                                 <option value="AUD">AUD</option>
                             </select>
                         </div>
-                        <div className="md:col-span-4">
+                        <div className="md:col-span-3">
                             <label className="field-label">Billing Email</label>
                             <input
                                 type="email"
@@ -147,7 +147,19 @@ export function ClientsPage() {
                                 className="input w-full"
                             />
                         </div>
-                        <div className="md:col-span-3">
+                        <div className="md:col-span-2">
+                            <label className="field-label" htmlFor="client-city">
+                                City
+                            </label>
+                            <input
+                                id="client-city"
+                                placeholder="e.g. Kathmandu"
+                                value={form.city}
+                                onChange={(e) => setForm({ ...form, city: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
                             <label className="field-label">Country</label>
                             <input
                                 placeholder="e.g. Nepal"

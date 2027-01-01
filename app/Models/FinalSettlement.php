@@ -87,6 +87,11 @@ class FinalSettlement extends Model
         return $this->belongsTo(EmploymentContract::class, 'employment_contract_id');
     }
 
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(BankAccount::class);
+    }
+
     public function journalEntry(): BelongsTo
     {
         return $this->belongsTo(JournalEntry::class);

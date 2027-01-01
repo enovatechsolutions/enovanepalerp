@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, Eye, Share2, Trash2, Upload } from 'lucide-react';
-import { apiRequest, ApiError, getAuthToken } from '../lib/api';
+import { apiRequest, ApiError, downloadAttachment } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { AttachmentRecord } from '../types';
 import { AttachmentPreviewModal } from './AttachmentPreviewModal';
@@ -64,18 +64,11 @@ export function AttachmentCell({
     };
 
     const handleDownload = async (att: AttachmentRecord) => {
-        const token = getAuthToken();
-        const res = await fetch(`/api/v1/attachments/${att.id}/download`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = att.file_name;
-        a.click();
-        URL.revokeObjectURL(url);
+        try {
+            await downloadAttachment(att.id, att.file_name);
+        } catch (err) {
+            window.alert(err instanceof ApiError ? err.message : 'File download failed');
+        }
     };
 
     const handleDelete = async (att: AttachmentRecord) => {

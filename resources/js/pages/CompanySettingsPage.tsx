@@ -5,7 +5,7 @@ import { apiRequest, ApiError } from '../lib/api';
 import { CompanySetting } from '../types';
 
 export function CompanySettingsPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission, refreshSession } = useAuth();
     const canManage = hasPermission('settings.manage');
     const [form, setForm] = useState<CompanySetting | null>(null);
     const [message, setMessage] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function CompanySettingsPage() {
             <div className="space-y-6">
                 <PageHeader
                     title="Company Settings"
-                    subtitle="Central configuration for Enova Tech Solution (single-company phase)."
+                    subtitle={`Details, document numbering and reminders of ${company?.company_name}.`}
                 />
                 <div className="card text-sm" style={{ color: 'var(--muted)' }}>
                     Loading company settings…
@@ -57,6 +57,7 @@ export function CompanySettingsPage() {
             });
             setForm(res.data);
             setMessage('Company settings saved and logged in audit trail.');
+            refreshSession().catch(() => {});
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to update settings');
         } finally {
@@ -71,7 +72,7 @@ export function CompanySettingsPage() {
         <div className="max-w-4xl space-y-6">
             <PageHeader
                 title="Company Settings"
-                subtitle="Central configuration for Enova Tech Solution (single-company phase)."
+                subtitle={`Details, document numbering and reminders of ${company?.company_name}.`}
             />
 
             {message && <div className="alert alert--good">{message}</div>}
@@ -82,7 +83,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">Company Display Name *</label>
                         <input
-                            placeholder="e.g. Enova Tech Solution"
+                            placeholder="e.g. Himal Traders"
                             value={form.company_name}
                             disabled={!canManage}
                             onChange={(e) => setField('company_name', e.target.value)}
@@ -92,7 +93,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">Legal Registered Name *</label>
                         <input
-                            placeholder="e.g. Enova Tech Solution Pvt. Ltd."
+                            placeholder="e.g. Himal Traders Pvt. Ltd."
                             value={form.legal_name}
                             disabled={!canManage}
                             onChange={(e) => setField('legal_name', e.target.value)}
@@ -102,7 +103,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">PAN Number (9 digits)</label>
                         <input
-                            placeholder="e.g. 609998887"
+                            placeholder="9 digits"
                             value={form.pan_number ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('pan_number', e.target.value)}
@@ -112,7 +113,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">VAT Number (9 digits)</label>
                         <input
-                            placeholder="e.g. 609998887"
+                            placeholder="9 digits"
                             value={form.vat_number ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('vat_number', e.target.value)}
@@ -170,6 +171,31 @@ export function CompanySettingsPage() {
                             />
                         </div>
                     </div>
+                    {(
+                        [
+                            ['address_line_2', 'Address Line 2', 'e.g. Ward, building or floor', 'text'],
+                            ['country', 'Country *', 'e.g. Nepal', 'text'],
+                            ['phone', 'Phone (printed on invoices)', 'e.g. +977 1 5XXXXXX', 'text'],
+                            ['email', 'Email (printed on invoices, receives replies)', 'e.g. accounts@company.com', 'email'],
+                            ['website', 'Website', 'e.g. www.company.com', 'text'],
+                            ['registration_number', 'Company Registration Number', 'e.g. as on the certificate', 'text'],
+                        ] as const
+                    ).map(([key, label, placeholder, type]) => (
+                        <div key={key}>
+                            <label className="field-label" htmlFor={`company-${key}`}>
+                                {label}
+                            </label>
+                            <input
+                                id={`company-${key}`}
+                                type={type}
+                                placeholder={placeholder}
+                                value={form[key] ?? ''}
+                                disabled={!canManage}
+                                onChange={(e) => setField(key, e.target.value)}
+                                className="input w-full"
+                            />
+                        </div>
+                    ))}
                 </div>
 
                 <div>
@@ -256,7 +282,7 @@ export function CompanySettingsPage() {
                                 disabled={!canManage}
                                 value={form.ird_reminder_emails ?? ''}
                                 onChange={(e) => setField('ird_reminder_emails', e.target.value)}
-                                placeholder="ca@firm.com.np, director@example.test"
+                                placeholder="ca@firm.com.np, director@company.com"
                                 className="textarea w-full text-sm"
                             />
                         </div>

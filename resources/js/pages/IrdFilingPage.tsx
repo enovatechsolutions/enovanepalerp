@@ -6,7 +6,8 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
-import { downloadCsv } from '../lib/csv';
+import { companyFileTag, downloadCsv } from '../lib/csv';
+import { availableVatPeriod, currentVatPeriod, VatPeriodOption, vatPeriodOptions } from '../lib/vatPeriods';
 import { AttachmentRecord, BankAccount, FiscalYear, Schedule2PoolRow, TaxRate, TdsCategory } from '../types';
 
 interface IrdSummaryPayload {
@@ -218,13 +219,13 @@ interface TaxComputationPayload {
 }
 
 export function IrdFilingPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission } = useAuth();
     const canEstimate = hasPermission('vat_reports.finalize');
     const canPayTax = hasPermission('payments.post');
 
     const [tab, setTab] = useState<'monthly' | 'annex13' | 'advance' | 'd03' | 'guide' | 'reminders'>('monthly');
-    const [periodCode, setPeriodCode] = useState('2083-08');
-    const [periods, setPeriods] = useState<{ code: string; label: string }[]>([]);
+    const [periodCode, setPeriodCode] = useState(() => currentVatPeriod());
+    const [periods, setPeriods] = useState<VatPeriodOption[]>([]);
     const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([]);
     const [selectedFyId, setSelectedFyId] = useState('');
     const [data, setData] = useState<IrdSummaryPayload | null>(null);
@@ -328,13 +329,9 @@ export function IrdFilingPage() {
                 if (active) {
                     setSelectedFyId(String(active.id));
                 }
-                const list: { code: string; label: string }[] = [];
-                res.data.forEach((fy) => {
-                    fy.periods?.forEach((p) => {
-                        list.push({ code: p.period_code, label: `${p.period_code} (${p.month_name} ${p.bs_year})` });
-                    });
-                });
-                setPeriods(list);
+                const options = vatPeriodOptions(res.data);
+                setPeriods(options);
+                setPeriodCode((wanted) => availableVatPeriod(wanted, options));
             })
             .catch(() => {});
 
@@ -530,7 +527,7 @@ export function IrdFilingPage() {
     const exportEtdsCsv = () => {
         if (!data) return;
         downloadCsv(
-            `ird-etds-${data.vat_period}.csv`,
+            `ird-etds-${companyFileTag(company)}-${data.vat_period}.csv`,
             ['S.N.', 'Withholdee PAN', 'Withholdee Name', 'Source Category', 'Ref #', 'Payment Date (BS)', 'Payment Date (AD)', 'Payment Amount (NPR)', 'TDS Amount (NPR)', 'Revenue Code', 'TDS Head', 'Deposit Status', 'Voucher Ref'],
             data.etds_rows.map((r) => [
                 r.sno,
@@ -554,7 +551,7 @@ export function IrdFilingPage() {
         if (!annex13) return;
         const rows = [...annex13.customers, ...annex13.suppliers];
         downloadCsv(
-            `ird-annex-13-fy-${annex13.fiscal_year.code.replace('/', '-')}.csv`,
+            `ird-annex-13-${companyFileTag(company)}-fy-${annex13.fiscal_year.code.replace('/', '-')}.csv`,
             ['Type', 'Code', 'Party Name', 'PAN Number', 'Taxable (NPR)', 'Exempt/Zero (NPR)', 'VAT (NPR)', 'Total Annual Transaction (NPR)', 'Settled (NPR)', 'Closing Balance (NPR)', 'Above Threshold'],
             rows.map((r) => [
                 r.party_type,
@@ -679,6 +676,13 @@ export function IrdFilingPage() {
                     ]}
                 />
             </div>
+
+            {tab !== 'monthly' && (
+                <p className="text-[13px]">
+                    Taxpayer: <strong>{company?.legal_name ?? company?.company_name}</strong> · PAN:{' '}
+                    <strong className="font-mono">{company?.pan_number || '—'}</strong>
+                </p>
+            )}
 
             {message && <div className="alert alert--good">{message}</div>}
             {error && <div className="alert alert--bad">{error}</div>}

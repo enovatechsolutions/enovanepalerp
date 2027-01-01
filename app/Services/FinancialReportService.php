@@ -176,7 +176,17 @@ class FinancialReportService
                 'journal_entries.description',
             ])
             ->orderBy('journal_entries.entry_date')
+            ->orderBy('journal_entry_lines.id')
             ->get();
+
+        // Inspect counterpart lines on same JE to classify Operating vs Investing vs Financing
+        $counterparts = JournalEntryLine::query()
+            ->join('accounts', 'accounts.id', '=', 'journal_entry_lines.account_id')
+            ->whereIntegerInRaw('journal_entry_lines.journal_entry_id', $lines->pluck('journal_entry_id')->unique())
+            ->whereNotIn('journal_entry_lines.account_id', $cashAccountIds)
+            ->orderBy('journal_entry_lines.id')
+            ->get(['journal_entry_lines.journal_entry_id', 'accounts.type', 'accounts.sub_type'])
+            ->groupBy('journal_entry_id');
 
         $operating = '0.00';
         $investing = '0.00';
@@ -185,13 +195,7 @@ class FinancialReportService
 
         foreach ($lines as $line) {
             $netCash = Money::sub($line->debit_npr, $line->credit_npr, 2);
-            // Inspect counterpart lines on same JE to classify Operating vs Investing vs Financing
-            $counterpartTypes = JournalEntryLine::query()
-                ->join('accounts', 'accounts.id', '=', 'journal_entry_lines.account_id')
-                ->where('journal_entry_lines.journal_entry_id', $line->journal_entry_id)
-                ->whereNotIn('journal_entry_lines.account_id', $cashAccountIds)
-                ->pluck('accounts.sub_type', 'accounts.type')
-                ->all();
+            $counterpartTypes = $counterparts->get($line->journal_entry_id)?->pluck('sub_type', 'type')->all() ?? [];
 
             $category = 'operating';
             if (in_array('fixed_asset', $counterpartTypes, true)) {

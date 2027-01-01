@@ -2,29 +2,19 @@
 
 namespace App\Mail;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class ClientBillOtpMail extends Mailable
+class ClientBillOtpMail extends CompanyMail
 {
-    use Queueable, SerializesModels;
-
     /**
-     * @param  array<string, mixed>  $payload
+     * @param  array{company_name: string, company_legal_name: string, company_email: ?string, title: string, otp_code: string}  $payload
      */
     public function __construct(public readonly array $payload) {}
 
     public function envelope(): Envelope
     {
-        $company = $this->payload['company_name'] ?? 'Company';
-        $title = $this->payload['title'] ?? 'Bill';
-
-        return new Envelope(
-            subject: "[{$company}] Verification Code for {$title}",
-        );
+        return $this->envelopeFrom($this->payload, "[{$this->payload['company_name']}] Verification Code for {$this->payload['title']}");
     }
 
     public function content(): Content

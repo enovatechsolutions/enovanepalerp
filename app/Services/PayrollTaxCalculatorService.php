@@ -224,7 +224,7 @@ class PayrollTaxCalculatorService
             ->get();
 
         if ($slabs->isEmpty()) {
-            throw new LogicException("No active payroll tax slabs configured for FY {$fiscalYear->code}.");
+            throw new LogicException("No active payroll tax slabs are set up for FY {$fiscalYear->code}. Add the slabs of that year before you run payroll.");
         }
 
         $config = PayrollStatutoryConfig::where('fiscal_year_id', $fiscalYear->id)
@@ -238,11 +238,15 @@ class PayrollTaxCalculatorService
             ? $declaration->claim_female_rebate
             : ($employee->gender === 'female' && Money::isZero($otherIncome));
 
+        if ($claimFemaleRebate && $config === null) {
+            throw new LogicException("No active tax rebate rate is set up for FY {$fiscalYear->code}, so the salary tax of {$employee->full_name} cannot be calculated.");
+        }
+
         return [
             'fiscal_year' => $fiscalYear->code,
             'slabs' => $slabs,
             'ssf_exempt_from_sst' => $contract->apply_ssf || $employee->ssf_registration_status === 'enrolled_enova' || $employee->ssf_enrolled_other_employer,
-            'rebate_percent' => $claimFemaleRebate && $config ? (string) $config->female_tax_rebate_percent : '0',
+            'rebate_percent' => $claimFemaleRebate ? (string) $config->female_tax_rebate_percent : '0',
             'other_income_npr' => $otherIncome,
             'declared_retirement_npr' => $declaration ? Money::round($declaration->approved_retirement_deduction_npr, 2) : '0.00',
             'life_insurance_npr' => $declaration ? Money::round($declaration->life_insurance_deduction_npr, 2) : '0.00',

@@ -5,12 +5,30 @@ namespace App\Services;
 use App\Models\CompanySetting;
 use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
+use App\Models\PayrollStatutoryConfig;
+use App\Models\PayrollTaxSlab;
 use App\Support\BikramSambatCalendar;
+use App\Support\NepalPayrollRules;
 use Illuminate\Support\Facades\DB;
 
 class FiscalYearService
 {
+    /** The calendar covers all months of the fiscal years that start in these BS years. */
+    public const FIRST_START_YEAR = 2075;
+
+    public const LAST_START_YEAR = 2089;
+
     public function __construct(private readonly AuditLogger $auditLogger) {}
+
+    /**
+     * BS year in which today's fiscal year started. The day begins earlier in Nepal than on the server.
+     */
+    public static function currentStartYear(): int
+    {
+        $today = BikramSambatCalendar::adToBs(now('Asia/Kathmandu')->toDateString());
+
+        return BikramSambatCalendar::fiscalStartYearFromBs($today['year'], $today['month']);
+    }
 
     public function createFiscalYear(int $startBsYear, bool $activate = false): FiscalYear
     {
@@ -48,6 +66,8 @@ class FiscalYearService
                 ]);
             }
 
+            $this->createPayrollRules($fiscalYear);
+
             if ($activate) {
                 CompanySetting::query()->update(['active_fiscal_year_id' => $fiscalYear->id]);
             }
@@ -69,5 +89,28 @@ class FiscalYearService
 
             return $fiscalYear->fresh('periods');
         });
+    }
+
+    /**
+     * A year whose rules are not known gets none, and payroll for it stops with a clear message.
+     */
+    private function createPayrollRules(FiscalYear $fiscalYear): void
+    {
+        $owner = [
+            'fiscal_year_id' => $fiscalYear->id,
+            'effective_from' => $fiscalYear->start_date->toDateString(),
+            'effective_to' => $fiscalYear->end_date->toDateString(),
+            'is_active' => true,
+        ];
+
+        foreach (NepalPayrollRules::slabs($fiscalYear->start_bs_year) as $slab) {
+            PayrollTaxSlab::create([...$slab, ...$owner]);
+        }
+
+        $rates = NepalPayrollRules::statutoryRates($fiscalYear->start_bs_year);
+
+        if ($rates !== null) {
+            PayrollStatutoryConfig::create([...$rates, ...$owner, 'code' => "NEPAL-{$fiscalYear->code}"]);
+        }
     }
 }

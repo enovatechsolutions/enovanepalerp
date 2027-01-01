@@ -6,9 +6,10 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { rateToSend, storedRate, useExchangeRate } from '../lib/exchangeRate';
 import { cashPaymentLimit } from '../lib/incomeTax';
 import { movePill } from '../lib/motion';
-import { AttachmentRecord, BankAccount, Client, Vendor } from '../types';
+import { AttachmentRecord, BankAccount, Client, CurrencyList, ExchangeRate, Vendor } from '../types';
 
 interface OpenInvoice {
     id: number;
@@ -97,7 +98,7 @@ interface TdsRow {
 }
 
 export function PaymentsPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission } = useAuth();
     const canPost = hasPermission('payments.post');
     const canReverse = hasPermission('payments.reverse') || canPost;
     const canManageTds = hasPermission('tds.manage');
@@ -109,6 +110,7 @@ export function PaymentsPage() {
     const [clients, setClients] = useState<Client[]>([]);
     const [vendors, setVendors] = useState<Vendor[]>([]);
     const [banks, setBanks] = useState<BankAccount[]>([]);
+    const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
     const [invoices, setInvoices] = useState<OpenInvoice[]>([]);
     const [bills, setBills] = useState<OpenBill[]>([]);
     const [payments, setPayments] = useState<PaymentRow[]>([]);
@@ -125,7 +127,6 @@ export function PaymentsPage() {
     const [payDate, setPayDate] = useState(todayIso);
     const [cashAmount, setCashAmount] = useState('0');
     const [tdsAmount, setTdsAmount] = useState('0');
-    const [fxRate, setFxRate] = useState('1');
 
     // Cheque tracking fields
     const [chequeNumber, setChequeNumber] = useState('');
@@ -139,7 +140,7 @@ export function PaymentsPage() {
     const [clearingCheque, setClearingCheque] = useState<PaymentRow | null>(null);
     const [clearModalDate, setClearModalDate] = useState(todayIso);
     const [clearModalBankId, setClearModalBankId] = useState('');
-    const [clearModalFxRate, setClearModalFxRate] = useState('1');
+    const [clearModalFxRate, setClearModalFxRate] = useState<string | null>(null);
     const [clearModalNotes, setClearModalNotes] = useState('');
     const [clearBusy, setClearBusy] = useState(false);
 
@@ -147,6 +148,7 @@ export function PaymentsPage() {
         apiRequest<{ data: Client[] }>('/clients').then((r) => setClients(r.data));
         apiRequest<{ data: Vendor[] }>('/vendors').then((r) => setVendors(r.data));
         apiRequest<{ data: BankAccount[] }>('/bank-accounts').then((r) => setBanks(r.data));
+        apiRequest<CurrencyList>('/currencies').then((r) => setExchangeRates(r.exchange_rates)).catch(() => {});
         apiRequest<{ data: OpenInvoice[] }>('/sales-invoices?status=posted').then((r) =>
             setInvoices(r.data.filter((i) => i.payment_status !== 'paid'))
         );
@@ -164,12 +166,22 @@ export function PaymentsPage() {
     const effectivePaymentDate =
         paymentMethod === 'cheque' ? (chequeStatusInput === 'cleared' ? chequeClearedDate : chequeDate) : payDate;
     const cashLimit = cashPaymentLimit(effectivePaymentDate);
+    // The amount is taken off the balance of the document, so it is in its currency, whatever the bank uses.
+    const docCurrency =
+        (mode === 'receipt' ? invoices : bills).find((d) => String(d.id) === docId)?.currency_code ?? 'NPR';
+    const [fxRate, setFxRate] = useExchangeRate(exchangeRates, docCurrency, effectivePaymentDate);
+    const clearingFxRate =
+        clearModalFxRate ?? storedRate(exchangeRates, clearingCheque?.currency_code ?? 'NPR', clearModalDate);
+
+    const chooseDoc = (id: string) => {
+        setDocId(id);
+        setFxRate(null);
+    };
 
     const submitPayment = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
         setWarning(null);
-        const bank = banks.find((b) => String(b.id) === bankId);
         const isCheque = paymentMethod === 'cheque';
 
         const basePayload: Record<string, unknown> = {
@@ -177,8 +189,8 @@ export function PaymentsPage() {
             payment_date: effectivePaymentDate,
             payment_method: paymentMethod,
             reference_no: isCheque ? chequeNumber : referenceNo || null,
-            currency_code: bank?.currency_code ?? 'NPR',
-            exchange_rate: Number(fxRate),
+            currency_code: docCurrency,
+            exchange_rate: rateToSend(fxRate),
             ...(isCheque
                 ? {
                       cheque_number: chequeNumber,
@@ -226,7 +238,7 @@ export function PaymentsPage() {
                 }
             }
 
-            setDocId('');
+            chooseDoc('');
             setCashAmount('0');
             setTdsAmount('0');
             setReferenceNo('');
@@ -242,7 +254,7 @@ export function PaymentsPage() {
         setClearingCheque(row);
         setClearModalDate(todayIso);
         setClearModalBankId(String(row.bank_account_id));
-        setClearModalFxRate(row.exchange_rate || '1');
+        setClearModalFxRate(null);
         setClearModalNotes('');
     };
 
@@ -257,7 +269,7 @@ export function PaymentsPage() {
                 body: JSON.stringify({
                     cleared_date: clearModalDate,
                     bank_account_id: clearModalBankId ? Number(clearModalBankId) : null,
-                    exchange_rate: Number(clearModalFxRate || 1),
+                    exchange_rate: rateToSend(clearingFxRate),
                     notes: clearModalNotes || null,
                 }),
             });
@@ -388,7 +400,7 @@ export function PaymentsPage() {
                                         onClick={() => {
                                             setMode('receipt');
                                             setPartyId('');
-                                            setDocId('');
+                                            chooseDoc('');
                                         }}
                                     >
                                         Client Receipt
@@ -399,7 +411,7 @@ export function PaymentsPage() {
                                         onClick={() => {
                                             setMode('disbursement');
                                             setPartyId('');
-                                            setDocId('');
+                                            chooseDoc('');
                                         }}
                                     >
                                         Vendor Payment
@@ -417,7 +429,7 @@ export function PaymentsPage() {
                                         value={partyId}
                                         onChange={(e) => {
                                             setPartyId(e.target.value);
-                                            setDocId('');
+                                            chooseDoc('');
                                         }}
                                         className="select w-full"
                                     >
@@ -436,7 +448,7 @@ export function PaymentsPage() {
                                     <select
                                         required
                                         value={docId}
-                                        onChange={(e) => setDocId(e.target.value)}
+                                        onChange={(e) => chooseDoc(e.target.value)}
                                         className="select w-full"
                                     >
                                         <option value="">{mode === 'receipt' ? 'Select Open Invoice' : 'Select Open Bill'}</option>
@@ -514,7 +526,9 @@ export function PaymentsPage() {
                                 )}
 
                                 <div className="md:col-span-3">
-                                    <label className="field-label">Net Cash / Cheque Amount *</label>
+                                    <label className="field-label">
+                                        Net Cash / Cheque Amount{docCurrency !== 'NPR' && ` (${docCurrency})`} *
+                                    </label>
                                     <input
                                         required
                                         type="number"
@@ -526,9 +540,11 @@ export function PaymentsPage() {
                                         className="input text-right font-mono w-full"
                                     />
                                 </div>
-                                {mode === 'receipt' ? (
+                                {mode === 'receipt' && (
                                     <div className="md:col-span-3">
-                                        <label className="field-label">Client TDS Withheld</label>
+                                        <label className="field-label">
+                                            Client TDS Withheld{docCurrency !== 'NPR' && ` (${docCurrency})`}
+                                        </label>
                                         <input
                                             type="number"
                                             step="0.01"
@@ -539,14 +555,15 @@ export function PaymentsPage() {
                                             className="input text-right font-mono w-full"
                                         />
                                     </div>
-                                ) : (
+                                )}
+                                {docCurrency !== 'NPR' && (
                                     <div className="md:col-span-3">
                                         <label className="field-label">FX Rate (to NPR)</label>
                                         <input
                                             type="number"
-                                            step="0.0001"
+                                            step="any"
                                             min="0.0001"
-                                            placeholder="1.0000"
+                                            placeholder="Stored rate"
                                             value={fxRate}
                                             onChange={(e) => setFxRate(e.target.value)}
                                             className="input text-right font-mono w-full"
@@ -928,9 +945,11 @@ export function PaymentsPage() {
                                             </td>
                                             <td className="r m-act">
                                                 <div className="flex justify-end gap-1.5">
-                                                    <button type="button" onClick={() => setCertTds(t)} className="btn btn--sm">
-                                                        <Printer className="w-3.5 h-3.5" /> TDS Cert
-                                                    </button>
+                                                    {t.direction === 'payable' && (
+                                                        <button type="button" onClick={() => setCertTds(t)} className="btn btn--sm">
+                                                            <Printer className="w-3.5 h-3.5" /> TDS Cert
+                                                        </button>
+                                                    )}
                                                     {canManageTds && t.status === 'pending' && t.direction === 'payable' && (
                                                         <button type="button" onClick={() => settleTds(t)} className="btn btn--sm">
                                                             Deposit to IRD
@@ -1005,9 +1024,10 @@ export function PaymentsPage() {
                                     <label className="field-label">FX Rate on Clearance Date</label>
                                     <input
                                         type="number"
-                                        step="0.0001"
+                                        step="any"
                                         min="0.0001"
-                                        value={clearModalFxRate}
+                                        placeholder="Stored rate"
+                                        value={clearingFxRate}
                                         onChange={(e) => setClearModalFxRate(e.target.value)}
                                         className="input font-mono w-full"
                                     />
@@ -1044,6 +1064,9 @@ export function PaymentsPage() {
                             <div>
                                 <div className="text-[11px] uppercase muted">Income Tax Act, 2058 (Nepal)</div>
                                 <h3 className="text-[17px] font-bold">TDS Withholding Certificate</h3>
+                                <p className="text-[12.5px] muted">
+                                    {company?.legal_name ?? company?.company_name} (PAN: {company?.pan_number || '—'})
+                                </p>
                             </div>
                             <div className="flex gap-2 no-print">
                                 <button type="button" onClick={() => window.print()} className="btn btn--sm btn--primary">

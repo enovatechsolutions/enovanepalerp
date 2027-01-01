@@ -2,16 +2,11 @@
 
 namespace App\Mail;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class IrdFilingReminderMail extends Mailable
+class IrdFilingReminderMail extends CompanyMail
 {
-    use Queueable, SerializesModels;
-
     /**
      * @param  array<string, mixed>  $summary
      */
@@ -19,14 +14,9 @@ class IrdFilingReminderMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $company = $this->summary['company_name'] ?? 'Company';
-        $dueBs = $this->summary['due_date_bs'] ?? '';
-        $periodLabel = $this->summary['due_period_label'] ?? '';
-        $daysLeft = $this->summary['days_remaining'] ?? '';
+        ['company_name' => $company, 'due_date_bs' => $dueBs, 'due_period_label' => $periodLabel, 'days_remaining' => $daysLeft] = $this->summary;
 
-        return new Envelope(
-            subject: "[IRD Filing Reminder] {$company} — {$periodLabel} VAT & e-TDS due {$dueBs} ({$daysLeft}d left)",
-        );
+        return $this->envelopeFrom($this->summary, "[IRD Filing Reminder] {$company} — {$periodLabel} VAT & e-TDS due {$dueBs} ({$daysLeft}d left)");
     }
 
     public function content(): Content

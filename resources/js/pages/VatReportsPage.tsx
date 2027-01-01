@@ -6,7 +6,8 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
-import { downloadCsv } from '../lib/csv';
+import { companyFileTag, downloadCsv } from '../lib/csv';
+import { availableVatPeriod, currentVatPeriod, VatPeriodOption, vatPeriodOptions } from '../lib/vatPeriods';
 import { AttachmentRecord, BankAccount, FiscalYear } from '../types';
 
 interface Schedule9Row {
@@ -44,11 +45,11 @@ interface Schedule8Row {
 }
 
 export function VatReportsPage() {
-    const { hasPermission } = useAuth();
+    const { company, hasPermission } = useAuth();
     const canFinalize = hasPermission('vat_reports.finalize');
 
-    const [periodCode, setPeriodCode] = useState('2083-08');
-    const [periods, setPeriods] = useState<{ code: string; label: string }[]>([]);
+    const [periodCode, setPeriodCode] = useState(() => currentVatPeriod());
+    const [periods, setPeriods] = useState<VatPeriodOption[]>([]);
     const [tab, setTab] = useState<'s7_10' | 's9' | 's8'>('s7_10');
     const [s9, setS9] = useState<{ rows: Schedule9Row[]; totals: Record<string, string> } | null>(null);
     const [s8, setS8] = useState<{ rows: Schedule8Row[]; totals: Record<string, string> } | null>(null);
@@ -97,13 +98,9 @@ export function VatReportsPage() {
             })
             .catch(() => {});
         apiRequest<{ data: FiscalYear[] }>('/fiscal-years').then((res) => {
-            const list: { code: string; label: string }[] = [];
-            res.data.forEach((fy) => {
-                fy.periods?.forEach((p) => {
-                    list.push({ code: p.period_code, label: `${p.period_code} (${p.month_name} ${p.bs_year})` });
-                });
-            });
-            setPeriods(list);
+            const options = vatPeriodOptions(res.data);
+            setPeriods(options);
+            setPeriodCode((wanted) => availableVatPeriod(wanted, options));
         });
     }, []);
 
@@ -192,7 +189,7 @@ export function VatReportsPage() {
     const exportSalesCsv = () => {
         if (!s9) return;
         downloadCsv(
-            `vat-schedule-9-sales-${periodCode}.csv`,
+            `vat-schedule-9-sales-${companyFileTag(company)}-${periodCode}.csv`,
             ['S.No', 'Doc Type', 'BS Date', 'AD Date', 'Invoice #', 'Buyer Name', 'Buyer PAN', 'Total Sales', 'Exempt', 'Zero-Rated Export', 'Taxable Sales', 'Output VAT 13%'],
             s9.rows.map((r) => [r.sno, r.doc_type, r.bs_date, r.ad_date, r.invoice_number, r.buyer_name, r.buyer_pan, r.total_sales_npr, r.exempt_sales_npr, r.zero_rated_export_npr, r.taxable_sales_npr, r.output_vat_npr])
         );
@@ -201,7 +198,7 @@ export function VatReportsPage() {
     const exportPurchasesCsv = () => {
         if (!s8) return;
         downloadCsv(
-            `vat-schedule-8-purchases-${periodCode}.csv`,
+            `vat-schedule-8-purchases-${companyFileTag(company)}-${periodCode}.csv`,
             ['S.No', 'Doc Type', 'BS Date', 'AD Date', 'Bill / Customs #', 'Supplier Name', 'Supplier PAN', 'Total Purchase', 'Exempt', 'Taxable Purchase', 'Claimable VAT', 'Non-Claimable VAT'],
             s8.rows.map((r) => [r.sno, r.doc_type, r.bs_date, r.ad_date, r.vendor_invoice_or_customs_no, r.supplier_name, r.supplier_pan, r.total_purchase_npr, r.exempt_purchase_npr, r.taxable_purchase_npr, r.claimable_input_vat_npr, r.non_claimable_input_vat_npr])
         );

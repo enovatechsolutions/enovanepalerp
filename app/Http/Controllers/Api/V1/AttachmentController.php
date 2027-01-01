@@ -19,10 +19,10 @@ use App\Models\SalesInvoice;
 use App\Models\SharedBill;
 use App\Models\User;
 use App\Models\VatReturn;
+use App\Services\AttachmentStorage;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -81,7 +81,10 @@ class AttachmentController extends Controller
 
     private const TYPES_WITHOUT_STATUS = [Employee::class, SharedBill::class];
 
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly AttachmentStorage $storage,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -112,22 +115,7 @@ class AttachmentController extends Controller
 
         $modelClass = self::ALLOWED_TYPES[$validated['type']];
         $this->authorizeModelType($request, $modelClass, 'upload');
-        $modelClass::findOrFail($validated['id']);
-
-        $file = $request->file('file');
-        $path = $file->store("attachments/{$validated['type']}/{$validated['id']}", 'local');
-
-        $attachment = Attachment::create([
-            'attachable_type' => $modelClass,
-            'attachable_id' => $validated['id'],
-            'file_name' => $file->getClientOriginalName(),
-            'disk' => 'local',
-            'path' => $path,
-            'mime_type' => $file->getMimeType(),
-            'size_bytes' => $file->getSize(),
-            'uploaded_by' => Auth::id(),
-            'created_at' => now(),
-        ]);
+        $attachment = $this->storage->store($modelClass::findOrFail($validated['id']), $request->file('file'));
 
         $this->auditLogger->log('attachment.uploaded', $attachment, null, [
             'file_name' => $attachment->file_name,
@@ -170,19 +158,13 @@ class AttachmentController extends Controller
         $this->authorizeDeletion($request->user(), $attachment);
 
         DB::transaction(function () use ($attachment): void {
-            $attachment->billShares()->delete();
-
-            if (Storage::disk($attachment->disk)->exists($attachment->path)) {
-                Storage::disk($attachment->disk)->delete($attachment->path);
-            }
-
             $this->auditLogger->log('attachment.deleted', $attachment, [
                 'file_name' => $attachment->file_name,
                 'attachable_type' => $attachment->attachable_type,
                 'attachable_id' => $attachment->attachable_id,
             ]);
 
-            $attachment->delete();
+            $this->storage->delete($attachment);
         });
 
         return response()->json(['message' => 'Attachment deleted.']);

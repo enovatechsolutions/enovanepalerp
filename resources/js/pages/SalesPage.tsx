@@ -9,8 +9,9 @@ import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
 import { adToBs } from '../lib/bikramSambat';
 import { amountToNprWords } from '../lib/csv';
+import { rateToSend, useExchangeRate } from '../lib/exchangeRate';
 import { animateDrawerClose, animateDrawerOpen } from '../lib/motion';
-import { AttachmentRecord, Client, CompanySetting, Item, SharedBillRecord, TaxRate } from '../types';
+import { AttachmentRecord, Client, CompanySetting, CurrencyList, ExchangeRate, Item, SharedBillRecord, TaxRate } from '../types';
 
 interface SalesLineForm {
     item_id: string;
@@ -110,7 +111,7 @@ interface PrintInvoicePayload {
 }
 
 export function SalesPage() {
-    const { hasPermission } = useAuth();
+    const { company: openCompany, hasPermission } = useAuth();
     const canCreate = hasPermission('sales.create');
     const canPost = hasPermission('sales.post');
     const canReverse = hasPermission('sales.reverse');
@@ -121,6 +122,7 @@ export function SalesPage() {
     const [clients, setClients] = useState<Client[]>([]);
     const [items, setItems] = useState<Item[]>([]);
     const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
+    const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
     const [company, setCompany] = useState<CompanySetting | null>(null);
     const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
     const [quotations, setQuotations] = useState<QuotationRow[]>([]);
@@ -133,7 +135,7 @@ export function SalesPage() {
     const [docDate, setDocDate] = useState(new Date().toISOString().slice(0, 10));
     const [supplyType, setSupplyType] = useState<'domestic_taxable' | 'export_zero_rated' | 'exempt'>('domestic_taxable');
     const [currencyCode, setCurrencyCode] = useState('NPR');
-    const [exchangeRate, setExchangeRate] = useState('1');
+    const [exchangeRate, setExchangeRate] = useExchangeRate(exchangeRates, currencyCode, docDate);
     const [lines, setLines] = useState<SalesLineForm[]>([
         { item_id: '', description: '', quantity: '1', unit_price: '', discount_amount: '', tax_rate_id: '' },
     ]);
@@ -177,6 +179,7 @@ export function SalesPage() {
         apiRequest<{ data: Client[] }>('/clients').then((r) => setClients(r.data));
         apiRequest<{ data: Item[] }>('/items').then((r) => setItems(r.data));
         apiRequest<{ data: TaxRate[] }>('/tax-rates').then((r) => setTaxRates(r.data));
+        apiRequest<CurrencyList>('/currencies').then((r) => setExchangeRates(r.exchange_rates)).catch(() => {});
         apiRequest<{ data: CompanySetting }>('/company-settings').then((r) => setCompany(r.data)).catch(() => {});
         apiRequest<{ data: InvoiceRow[] }>('/sales-invoices').then((r) => setInvoices(r.data));
         apiRequest<{ data: QuotationRow[] }>('/quotations').then((r) => setQuotations(r.data));
@@ -194,15 +197,14 @@ export function SalesPage() {
 
     const onSelectClient = (id: string) => {
         setClientId(id);
+        setExchangeRate(null);
         const found = clients.find((c) => String(c.id) === id);
         if (found) {
             setCurrencyCode(found.currency_code);
             if (found.client_type === 'foreign_export') {
                 setSupplyType('export_zero_rated');
-                setExchangeRate(found.currency_code === 'USD' ? '135.50' : '1');
             } else {
                 setSupplyType('domestic_taxable');
-                setExchangeRate('1');
             }
         }
     };
@@ -215,7 +217,7 @@ export function SalesPage() {
             ...(docType === 'invoice' ? { invoice_date: docDate, post_immediately: postImmediately } : { quotation_date: docDate }),
             supply_type: supplyType,
             currency_code: currencyCode,
-            exchange_rate: Number(exchangeRate),
+            exchange_rate: rateToSend(exchangeRate),
             items: lines.map((l) => ({
                 item_id: l.item_id ? Number(l.item_id) : null,
                 description: l.description,
@@ -231,6 +233,7 @@ export function SalesPage() {
                 body: JSON.stringify(payload),
             });
             setLines([{ item_id: '', description: '', quantity: '1', unit_price: '', discount_amount: '', tax_rate_id: '' }]);
+            setExchangeRate(null);
             load();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to save sales document');
@@ -290,7 +293,7 @@ export function SalesPage() {
         });
 
         const grandTotal = round2(taxable + zeroRated + exempt + vatTotal);
-        const fx = currencyCode === 'NPR' ? 1 : Math.max(0, Number(exchangeRate) || 1);
+        const fx = currencyCode === 'NPR' ? 1 : Math.max(0, Number(exchangeRate) || 0);
         const baseGrandTotalNpr = round2(grandTotal * fx);
 
         return {
@@ -473,13 +476,13 @@ export function SalesPage() {
                                 </label>
                                 <input
                                     type="number"
-                                    step="0.0001"
+                                    step="any"
                                     min="0.0001"
                                     value={exchangeRate}
                                     onChange={(e) => setExchangeRate(e.target.value)}
                                     disabled={currencyCode === 'NPR'}
                                     aria-label="Exchange rate to NPR"
-                                    placeholder="1.0000"
+                                    placeholder="Stored rate"
                                     className="input font-mono text-right w-full"
                                 />
                             </div>
@@ -668,10 +671,10 @@ export function SalesPage() {
                                             : 'EXEMPT INVOICE'}
                                 </div>
                                 <div className="font-bold text-[14px] leading-snug mt-0.5">
-                                    {company?.legal_name ?? 'Enova Tech Solution Pvt. Ltd.'}
+                                    {openCompany?.legal_name ?? openCompany?.company_name}
                                 </div>
                                 <div className="muted text-[11px] font-mono">
-                                    PAN/VAT: {company?.vat_number || company?.pan_number || '—'}
+                                    PAN/VAT: {openCompany?.vat_number || openCompany?.pan_number || '—'}
                                 </div>
                             </div>
                             <span className="pill pill--plain font-mono shrink-0">{currencyCode}</span>
@@ -688,7 +691,7 @@ export function SalesPage() {
                             <div className="text-right font-mono">
                                 <div className="muted">BS: {previewSummary.bsDate}</div>
                                 <div className="muted">AD: {docDate}</div>
-                                {currencyCode !== 'NPR' && <div className="muted">FX: {previewSummary.fx}</div>}
+                                {currencyCode !== 'NPR' && <div className="muted">FX: {previewSummary.fx || '—'}</div>}
                             </div>
                         </div>
 
@@ -750,7 +753,9 @@ export function SalesPage() {
                             {currencyCode !== 'NPR' && (
                                 <div className="flex justify-between text-[11.5px] muted">
                                     <span>NPR Equivalent</span>
-                                    <span className="font-mono">{formatMoney(previewSummary.baseGrandTotalNpr, 'NPR')}</span>
+                                    <span className="font-mono">
+                                        {previewSummary.fx ? formatMoney(previewSummary.baseGrandTotalNpr, 'NPR') : '—'}
+                                    </span>
                                 </div>
                             )}
                         </div>

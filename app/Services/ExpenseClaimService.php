@@ -141,7 +141,7 @@ class ExpenseClaimService
             $settings = CompanySetting::current() ?? throw new LogicException('Company settings missing.');
             $payableCode = $locked->claim_type === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT ? '2350' : '2340';
             $payableAccount = Account::where('code', $payableCode)->first()
-                ?? throw new LogicException("Control account {$payableCode} is missing. Run ReimbursementSeeder.");
+                ?? throw new LogicException("Account {$payableCode} is missing. Add it to the chart of accounts.");
 
             $inputVatAccountId = $settings->input_vat_account_id
                 ?? throw new LogicException('Input VAT account is not configured.');

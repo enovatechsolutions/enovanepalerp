@@ -3,10 +3,13 @@
 namespace App\Models;
 
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -19,8 +22,6 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
-        'phone',
-        'designation',
         'is_active',
         'password',
     ];
@@ -39,6 +40,75 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * One mailbox is one login, however its address is typed. Lower-case the input of every lookup too.
+     *
+     * @return Attribute<string, string>
+     */
+    protected function email(): Attribute
+    {
+        return Attribute::set(fn (string $value): string => self::normalizeEmail($value));
+    }
+
+    public static function normalizeEmail(string $email): string
+    {
+        return Str::lower(trim($email));
+    }
+
+    /**
+     * The database also finds "a@example.com" for "á@example.com". Only the exact address counts,
+     * or every spelling would have its own limit for wrong passwords.
+     */
+    public static function findByEmail(string $email): ?self
+    {
+        $email = self::normalizeEmail($email);
+        $user = self::query()->where('email', $email)->first();
+
+        return $user?->email === $email ? $user : null;
+    }
+
+    /**
+     * Reads this person again and makes every other change of the login, its sessions or its companies
+     * wait. Call it first in a transaction: a record that refers to the person, written before it,
+     * could block two requests forever.
+     */
+    public function lockedCopy(): self
+    {
+        return self::query()->whereKey($this->getKey())->lockForUpdate()->firstOrFail();
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(CompanyMembership::class);
+    }
+
+    public function companies(): BelongsToMany
+    {
+        return $this->belongsToMany(Company::class, 'company_user')
+            ->withPivot(['designation', 'phone', 'is_active'])
+            ->withTimestamps();
+    }
+
+    /**
+     * Companies this person can open now: both the membership and the company are active.
+     */
+    public function activeCompanies(): BelongsToMany
+    {
+        return $this->companies()
+            ->wherePivot('is_active', true)
+            ->where('companies.is_active', true)
+            ->orderBy('companies.name')
+            ->orderBy('companies.id');
+    }
+
+    public function canSignIn(): bool
+    {
+        return $this->is_active && $this->activeCompanies()->exists();
+    }
+
+    /**
+     * Roles are kept in each company, so this reads those of the selected company.
+     */
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'role_user')->withTimestamps();
@@ -50,13 +120,13 @@ class User extends Authenticatable
     }
 
     /**
+     * Read again on every call: roles kept on the model could be those of another company.
+     *
      * @return array<int, string>
      */
     public function permissionSlugs(): array
     {
-        $this->loadMissing('roles.permissions');
-
-        return $this->roles
+        return $this->roles()->with('permissions')->get()
             ->flatMap(fn (Role $role) => $role->permissions->pluck('slug'))
             ->unique()
             ->values()

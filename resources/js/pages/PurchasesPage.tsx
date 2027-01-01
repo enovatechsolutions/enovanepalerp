@@ -7,8 +7,9 @@ import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
 import { adToBs } from '../lib/bikramSambat';
+import { rateToSend, useExchangeRate } from '../lib/exchangeRate';
 import { animateDrawerClose, animateDrawerOpen } from '../lib/motion';
-import { Account, AttachmentRecord, Item, TaxRate, TdsCategory, Vendor } from '../types';
+import { Account, AttachmentRecord, CurrencyList, ExchangeRate, Item, TaxRate, TdsCategory, Vendor } from '../types';
 
 interface PurchaseLineForm {
     item_id: string;
@@ -98,6 +99,7 @@ export function PurchasesPage() {
     const [vendors, setVendors] = useState<Vendor[]>([]);
     const [items, setItems] = useState<Item[]>([]);
     const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
+    const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
     const [tdsList, setTdsList] = useState<TdsCategory[]>([]);
     const [accounts, setAccounts] = useState<Account[]>([]);
     const [bills, setBills] = useState<PurchaseRow[]>([]);
@@ -128,7 +130,7 @@ export function PurchasesPage() {
     const [purchaseType, setPurchaseType] = useState<'local' | 'import' | 'expense' | 'reverse_charge_service'>('local');
     const [isReverseCharge, setIsReverseCharge] = useState(false);
     const [currencyCode, setCurrencyCode] = useState('NPR');
-    const [exchangeRate, setExchangeRate] = useState('1');
+    const [exchangeRate, setExchangeRate] = useExchangeRate(exchangeRates, currencyCode, billDate);
     const [tdsCategoryId, setTdsCategoryId] = useState('');
     const [lines, setLines] = useState<PurchaseLineForm[]>([
         { item_id: '', description: '', quantity: '1', unit_price: '', tax_rate_id: '', vat_claimability: 'full', claimable_ratio: '1', expense_account_id: '' },
@@ -138,6 +140,7 @@ export function PurchasesPage() {
         apiRequest<{ data: Vendor[] }>('/vendors').then((r) => setVendors(r.data));
         apiRequest<{ data: Item[] }>('/items').then((r) => setItems(r.data));
         apiRequest<{ data: TaxRate[] }>('/tax-rates').then((r) => setTaxRates(r.data));
+        apiRequest<CurrencyList>('/currencies').then((r) => setExchangeRates(r.exchange_rates)).catch(() => {});
         apiRequest<{ data: TdsCategory[] }>('/tds-categories').then((r) => setTdsList(r.data));
         apiRequest<{ data: Account[] }>('/accounts').then((r) => setAccounts(r.data.filter((a) => a.type === 'expense' || a.type === 'asset')));
         apiRequest<{ data: PurchaseRow[] }>('/purchase-invoices').then((r) => setBills(r.data));
@@ -150,6 +153,7 @@ export function PurchasesPage() {
 
     const onSelectVendor = (id: string) => {
         setVendorId(id);
+        setExchangeRate(null);
         const found = vendors.find((v) => String(v.id) === id);
         if (found) {
             setCurrencyCode(found.currency_code);
@@ -157,11 +161,9 @@ export function PurchasesPage() {
             if (found.is_non_resident) {
                 setPurchaseType('reverse_charge_service');
                 setIsReverseCharge(true);
-                setExchangeRate(found.currency_code === 'USD' ? '135.50' : '1');
             } else {
                 setPurchaseType('local');
                 setIsReverseCharge(false);
-                setExchangeRate('1');
             }
         }
     };
@@ -179,7 +181,7 @@ export function PurchasesPage() {
                     purchase_type: purchaseType,
                     is_reverse_charge: isReverseCharge,
                     currency_code: currencyCode,
-                    exchange_rate: Number(exchangeRate),
+                    exchange_rate: rateToSend(exchangeRate),
                     tds_category_id: tdsCategoryId ? Number(tdsCategoryId) : null,
                     post_immediately: postImmediately,
                     items: lines.map((l) => ({
@@ -196,6 +198,7 @@ export function PurchasesPage() {
             });
             setVendorInvoiceNo('');
             setLines([{ item_id: '', description: '', quantity: '1', unit_price: '', tax_rate_id: '', vat_claimability: 'full', claimable_ratio: '1', expense_account_id: '' }]);
+            setExchangeRate(null);
             load();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to save purchase bill');
@@ -247,7 +250,7 @@ export function PurchasesPage() {
             };
         });
 
-        const fx = currencyCode === 'NPR' ? 1 : Math.max(0, Number(exchangeRate) || 1);
+        const fx = currencyCode === 'NPR' ? 1 : Math.max(0, Number(exchangeRate) || 0);
         const subtotal = round2(taxable + exempt);
         const vendorBilledGrandTotal = isReverseCharge ? subtotal : round2(subtotal + vatTotal);
         const tdsCat = tdsCategoryId ? tdsList.find((t) => String(t.id) === tdsCategoryId) ?? null : null;
@@ -444,12 +447,12 @@ export function PurchasesPage() {
                             </label>
                             <input
                                 type="number"
-                                step="0.0001"
+                                step="any"
                                 min="0.0001"
                                 value={exchangeRate}
                                 onChange={(e) => setExchangeRate(e.target.value)}
                                 disabled={currencyCode === 'NPR'}
-                                placeholder="1.0000"
+                                placeholder="Stored rate"
                                 className="input font-mono text-right w-full"
                             />
                         </div>
@@ -694,7 +697,7 @@ export function PurchasesPage() {
                         <div className="flex justify-between text-[11.5px] muted font-mono border-b border-[var(--line)] pb-2">
                             <span>BS: {billPreview.bsDate}</span>
                             <span>AD: {billDate}</span>
-                            {currencyCode !== 'NPR' && <span>FX: {billPreview.fx}</span>}
+                            {currencyCode !== 'NPR' && <span>FX: {billPreview.fx || '—'}</span>}
                         </div>
 
                         <div className="space-y-1.5 border-b border-[var(--line)] pb-2.5">
@@ -755,7 +758,9 @@ export function PurchasesPage() {
                             {currencyCode !== 'NPR' && (
                                 <div className="flex justify-between text-[11.5px] muted">
                                     <span>NPR Equivalent</span>
-                                    <span className="font-mono">{formatMoney(billPreview.baseNetPayableNpr, 'NPR')}</span>
+                                    <span className="font-mono">
+                                        {billPreview.fx ? formatMoney(billPreview.baseNetPayableNpr, 'NPR') : '—'}
+                                    </span>
                                 </div>
                             )}
                         </div>

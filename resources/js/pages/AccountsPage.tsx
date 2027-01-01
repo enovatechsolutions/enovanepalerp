@@ -3,7 +3,7 @@ import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
-import { Account, BankAccount, Currency } from '../types';
+import { Account, BankAccount, Currency, CurrencyList } from '../types';
 
 export function AccountsPage() {
     const { hasPermission } = useAuth();
@@ -77,7 +77,7 @@ export function AccountsPage() {
                 setFundForm((f) => ({ ...f, bank_id: f.bank_id || String(nprBank.id) }));
             }
         });
-        apiRequest<{ data: Currency[] }>('/currencies').then((r) => setCurrencies(r.data)).catch(() => {});
+        apiRequest<CurrencyList>('/currencies').then((r) => setCurrencies(r.currencies)).catch(() => {});
     };
 
     useEffect(() => {

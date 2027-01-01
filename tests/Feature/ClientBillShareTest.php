@@ -374,6 +374,7 @@ class ClientBillShareTest extends TestCase
         ]);
         $viewerRole = Role::where('slug', 'viewer')->firstOrFail();
         $viewerUser->roles()->attach($viewerRole->id);
+        $this->joinCompany($viewerUser);
 
         Sanctum::actingAs($viewerUser);
         $this->getJson('/api/v1/bills-archive')->assertStatus(403);

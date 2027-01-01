@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use InvalidArgumentException;
 
 class ExchangeRate extends Model
 {
@@ -23,6 +24,11 @@ class ExchangeRate extends Model
         ];
     }
 
+    /**
+     * The latest rate on or before the date.
+     *
+     * @throws InvalidArgumentException when none is stored, because a rate of one would book foreign money as rupees
+     */
     public static function resolveRate(string $fromCurrency, string $date, string $toCurrency = 'NPR'): string
     {
         if (strtoupper($fromCurrency) === strtoupper($toCurrency)) {
@@ -36,6 +42,8 @@ class ExchangeRate extends Model
             ->orderByDesc('effective_date')
             ->first();
 
-        return $record ? (string) $record->rate : '1.00000000';
+        return (string) ($record->rate ?? throw new InvalidArgumentException(
+            sprintf('No exchange rate for %s on %s. Add one or enter the rate.', strtoupper($fromCurrency), $date)
+        ));
     }
 }
