@@ -513,6 +513,7 @@ export interface FinalSettlementRow {
     festival_allowance_due_npr: string;
     leave_encashment_npr: string;
     other_statutory_dues_npr: string;
+    benefits_tax_npr: string;
     final_payable_amount_npr: string;
     final_payment_date: string | null;
     status: 'approved' | 'paid';

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\Money;
+use App\Support\SalaryTaxSplit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -22,6 +24,8 @@ class FinalSettlement extends Model
         'festival_allowance_due_npr',
         'leave_encashment_npr',
         'other_statutory_dues_npr',
+        'benefits_tax_npr',
+        'tax_calculation_snapshot',
         'final_payable_amount_npr',
         'final_payment_date',
         'bank_account_id',
@@ -46,8 +50,31 @@ class FinalSettlement extends Model
             'festival_allowance_due_npr' => 'decimal:4',
             'leave_encashment_npr' => 'decimal:4',
             'other_statutory_dues_npr' => 'decimal:4',
+            'benefits_tax_npr' => 'decimal:4',
+            'tax_calculation_snapshot' => 'array',
             'final_payable_amount_npr' => 'decimal:4',
         ];
+    }
+
+    /**
+     * Benefits as taxable income: what was promised, plus the tax on it when the employer bears that tax.
+     */
+    public function grossBenefitsNpr(): string
+    {
+        return Money::sum([
+            $this->festival_allowance_due_npr,
+            $this->leave_encashment_npr,
+            $this->other_statutory_dues_npr,
+            ($this->tax_calculation_snapshot['employer_bears_tax'] ?? false) ? $this->benefits_tax_npr : '0',
+        ], 2);
+    }
+
+    /**
+     * @return array{sst_tax_npr: string, sst_payment_npr: string, remuneration_tax_npr: string, remuneration_payment_npr: string}
+     */
+    public function salaryTaxSplit(): array
+    {
+        return SalaryTaxSplit::byRevenueHead($this->benefits_tax_npr, $this->grossBenefitsNpr(), $this->tax_calculation_snapshot ?? []);
     }
 
     public function employee(): BelongsTo

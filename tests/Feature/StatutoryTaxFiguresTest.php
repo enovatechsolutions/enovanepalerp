@@ -10,6 +10,7 @@ use App\Models\Employee;
 use App\Models\EmployeeTaxDeclaration;
 use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
+use App\Models\JournalEntry;
 use App\Models\PayrollItem;
 use App\Models\TaxRate;
 use App\Models\User;
@@ -263,6 +264,151 @@ class StatutoryTaxFiguresTest extends TestCase
         $this->assertSame('760000.0000', $item['annualized_taxable_income_npr']);
     }
 
+    public function test_final_settlement_withholds_tax_on_festival_allowance_and_leave_encashment(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        foreach (['2083-04', '2083-05', '2083-06'] as $periodCode) {
+            $this->approvePayroll($this->generatePayroll($employee, $periodCode));
+        }
+
+        $settlement = $this->settle($employee, '2026-10-16', ['leave_encashment_npr' => 1000000]);
+
+        // Year: 300,000 salary + 25,000 festival + 1,000,000 leave = 1,325,000, taxed 10,000 + 32,500; 3,000 already withheld
+        $this->assertSame('25000.0000', $settlement->json('data.festival_allowance_due_npr'));
+        $this->assertSame('39500.0000', $settlement->json('data.benefits_tax_npr'));
+        $this->assertSame('42500.0000', $settlement->json('data.total_tax_deducted_npr'));
+        $this->assertSame('1282500.0000', $settlement->json('data.final_payable_amount_npr'));
+        $this->assertSame(
+            ['5100' => '1025000.00', '2300' => '-985500.00', '2310' => '-39500.00'],
+            $this->journalBalances($settlement->json('data.journal_entry_id')),
+        );
+    }
+
+    public function test_final_settlement_tax_reaches_the_etds_sheet_and_the_deposit_report(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        foreach (['2083-04', '2083-05', '2083-06'] as $periodCode) {
+            $this->approvePayroll($this->generatePayroll($employee, $periodCode));
+        }
+        $this->settle($employee, '2026-10-16', ['leave_encashment_npr' => 1000000]);
+
+        // Ashwin payroll withheld 1,000 of 1% tax; the settlement adds the other 7,000 of it and 32,500 above the first slab
+        $assessed = $this->assessedByRevenueHead('2083-06');
+        $this->assertSame('8000.00', $assessed['11211']);
+        $this->assertSame('32500.00', $assessed['11112']);
+        $this->assertSame(
+            '42500.00',
+            $this->api('GET', '/payroll-reports/tax-deposits')->json('data.summary.total_tax_deducted_npr'),
+        );
+    }
+
+    public function test_final_settlement_withholds_nothing_when_earlier_months_already_cover_the_tax(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+
+        $settlement = $this->settle($employee, '2026-09-16');
+
+        // 216,666.67 for the year at 1% is less than the 5,000 withheld while a full year was expected
+        $this->assertSame('0.0000', $settlement->json('data.benefits_tax_npr'));
+        $this->assertSame('211666.6700', $settlement->json('data.final_payable_amount_npr'));
+    }
+
+    #[DataProvider('settlementDatesForUnrecordedMonths')]
+    public function test_final_settlement_counts_contract_months_without_payroll(string $settlementDate): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-06'));
+
+        $settlement = $this->settle($employee, $settlementDate, ['leave_encashment_npr' => 1000000]);
+
+        // Same year as above: 42,500, less 1,000 withheld and 2,000 taken as withheld for the two months without payroll
+        $this->assertSame('39500.0000', $settlement->json('data.benefits_tax_npr'));
+    }
+
+    public static function settlementDatesForUnrecordedMonths(): array
+    {
+        return [
+            'on the last day of the contract' => ['2026-10-16'],
+            'in the month after the contract' => ['2026-11-01'],
+        ];
+    }
+
+    public function test_final_settlement_tax_is_added_on_top_when_the_employer_bears_it(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16', 'employer_bears_tax' => true]);
+        foreach (['2083-04', '2083-05', '2083-06'] as $periodCode) {
+            $this->approvePayroll($this->generatePayroll($employee, $periodCode));
+        }
+
+        $settlement = $this->settle($employee, '2026-10-16');
+
+        // 25,000 is paid in full, so 25,252.53 is the income and 1% of it the tax
+        $this->assertSame('325000.0000', $settlement->json('data.final_payable_amount_npr'));
+        $this->assertSame(
+            ['5100' => '25252.53', '2300' => '-25000.00', '2310' => '-252.53'],
+            $this->journalBalances($settlement->json('data.journal_entry_id')),
+        );
+    }
+
+    public function test_final_settlement_never_withholds_more_than_the_benefits(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        foreach (['2083-04', '2083-05', '2083-06'] as $periodCode) {
+            $this->approvePayroll($this->generatePayroll($employee, $periodCode));
+        }
+        EmployeeTaxDeclaration::create([
+            'employee_id' => $employee->id,
+            'fiscal_year_id' => FiscalYear::where('start_bs_year', 2083)->firstOrFail()->id,
+            'other_employer_annual_income_npr' => '3000000',
+            'declaration_date' => '2026-10-16',
+        ]);
+
+        $settlement = $this->settle($employee, '2026-10-16');
+
+        $this->assertSame('25000.0000', $settlement->json('data.benefits_tax_npr'));
+        $this->assertSame('297000.0000', $settlement->json('data.final_payable_amount_npr'));
+    }
+
+    public function test_payroll_after_a_final_settlement_counts_its_benefits_and_tax(): void
+    {
+        $employee = $this->createEmployeeWithContract(['end_date' => '2026-10-16']);
+        foreach (['2083-04', '2083-05', '2083-06'] as $periodCode) {
+            $this->approvePayroll($this->generatePayroll($employee, $periodCode));
+        }
+        $this->settle($employee, '2026-10-16');
+        $this->createContract($employee, ['start_date' => '2026-10-17']);
+
+        $item = $this->generatePayroll($employee, '2083-07')->json('data.items.0');
+
+        // 300,000 + 25,000 settled + 9 x 100,000 = 1,225,000, taxed 32,500; 3,250 withheld so far, 9 months left
+        $this->assertSame('1225000.0000', $item['annualized_taxable_income_npr']);
+        $this->assertSame('3250.0000', $item['income_tax_tds_npr']);
+    }
+
+    public function test_d03_saved_again_from_its_own_figures_counts_research_expense_once(): void
+    {
+        $fiscalYearId = FiscalYear::where('start_bs_year', 2083)->firstOrFail()->id;
+        $save = fn (string $pollution, string $research): TestResponse => $this->api('POST', '/tax-computation', [
+            'fiscal_year_id' => $fiscalYearId,
+            'corporate_tax_rate_percent' => 25,
+            'it_export_concession_percent' => 50,
+            'pollution_control_expense_npr' => $pollution,
+            'rd_expense_npr' => $research,
+        ])->assertSuccessful();
+        $save('100000', '50000');
+
+        $reloaded = $this->api('GET', "/tax-computation?fiscal_year_id={$fiscalYearId}")->assertOk()->json('data.deductions');
+
+        $this->assertSame('100000.00', $reloaded['sec17_pollution_actual_npr']);
+        $this->assertSame('50000.00', $reloaded['sec18_rd_actual_npr']);
+        $this->assertSame(
+            '150000.00',
+            $save($reloaded['sec17_pollution_actual_npr'], $reloaded['sec18_rd_actual_npr'])->json('data.deductions.sec17_18_actual_npr'),
+        );
+    }
+
     public function test_etds_rows_split_salary_tax_between_social_security_and_remuneration_tax(): void
     {
         $employee = $this->createEmployeeWithContract();
@@ -495,6 +641,13 @@ class StatutoryTaxFiguresTest extends TestCase
             'ssf_registration_status' => 'not_registered',
         ]);
 
+        $this->createContract($employee, $contract);
+
+        return $employee;
+    }
+
+    private function createContract(Employee $employee, array $contract = []): void
+    {
         $this->api('POST', '/employment-contracts', [
             'employee_id' => $employee->id,
             'employment_type' => 'full_time',
@@ -511,8 +664,25 @@ class StatutoryTaxFiguresTest extends TestCase
             'salary_expense_account_id' => Account::where('code', '5100')->firstOrFail()->id,
             ...$contract,
         ])->assertCreated();
+    }
 
-        return $employee;
+    private function settle(Employee $employee, string $date, array $data = []): TestResponse
+    {
+        return $this->api('POST', '/final-settlements', [
+            'employment_contract_id' => $employee->contracts()->value('id'),
+            'settlement_date' => $date,
+            ...$data,
+        ])->assertCreated();
+    }
+
+    /**
+     * @return array<string, string> debit less credit by account code
+     */
+    private function journalBalances(int $journalEntryId): array
+    {
+        return JournalEntry::with('lines.account')->findOrFail($journalEntryId)->lines
+            ->mapWithKeys(fn ($line) => [$line->account->code => Money::sub($line->debit_npr, $line->credit_npr, 2)])
+            ->all();
     }
 
     private function generatePayroll(Employee $employee, string $periodCode, bool $includeFestival = false): TestResponse

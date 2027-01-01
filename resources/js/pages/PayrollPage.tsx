@@ -710,7 +710,7 @@ export function PayrollPage() {
                         <form onSubmit={submitSettlement} className="card space-y-4">
                             <div className="chead mb-0">
                                 <h2>Generate Contract-End Final Settlement</h2>
-                                <p>Aggregates total earned, paid, unpaid salary, deducted tax, SSF, and pro-rata festival allowance (Basic × Months / 12).</p>
+                                <p>Aggregates total earned, paid, unpaid salary, deducted tax, SSF, and pro-rata festival allowance (Basic × Months / 12). Salary tax is withheld on the festival allowance and leave encashment.</p>
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-start">
                                 <div className="md:col-span-2">
@@ -800,7 +800,10 @@ export function PayrollPage() {
                                                 <div>Earned: {formatMoney(s.total_salary_earned_npr)}</div>
                                                 <div className="muted">Paid: {formatMoney(s.total_salary_paid_npr)}</div>
                                             </td>
-                                            <td className="r font-mono">{formatMoney(s.total_tax_deducted_npr)}</td>
+                                            <td className="r font-mono text-[12.5px]">
+                                                <div>{formatMoney(s.total_tax_deducted_npr)}</div>
+                                                <div className="muted">On benefits: {formatMoney(s.benefits_tax_npr)}</div>
+                                            </td>
                                             <td className="r font-mono">{formatMoney(s.festival_allowance_due_npr)}</td>
                                             <td className="r font-mono bold">{formatMoney(s.final_payable_amount_npr)}</td>
                                             <td>

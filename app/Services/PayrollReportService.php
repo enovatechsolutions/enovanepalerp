@@ -6,6 +6,7 @@ use App\Models\AttendanceLog;
 use App\Models\Employee;
 use App\Models\EmploymentContract;
 use App\Models\FinalSettlement;
+use App\Models\FiscalYear;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
 use App\Models\PayrollStatutoryDeposit;
@@ -213,6 +214,14 @@ class PayrollReportService
 
         $items = $itemsQuery->get();
 
+        $settlementsQuery = FinalSettlement::with('employee:id,employee_code,full_name,pan_number,is_pan_registered')
+            ->where('benefits_tax_npr', '>', 0);
+        if ($fiscalYearId) {
+            $fiscalYear = FiscalYear::findOrFail($fiscalYearId);
+            $settlementsQuery->whereBetween('settlement_date', [$fiscalYear->start_date->toDateString(), $fiscalYear->end_date->toDateString()]);
+        }
+        $settlements = $settlementsQuery->get();
+
         $depositsQuery = PayrollStatutoryDeposit::with('bankAccount:id,bank_name,account_name')
             ->where('deposit_type', 'income_tax_tds')
             ->orderByDesc('deposit_date');
@@ -221,12 +230,13 @@ class PayrollReportService
         }
         $deposits = $depositsQuery->get();
 
-        $totalDeducted = Money::sum($items->pluck('income_tax_tds_npr')->all(), 2);
+        $totalDeducted = Money::sum([...$items->pluck('income_tax_tds_npr'), ...$settlements->pluck('benefits_tax_npr')], 2);
         $totalDeposited = Money::sum($deposits->pluck('amount_npr')->all(), 2);
         $pendingRemittance = Money::sub($totalDeducted, $totalDeposited, 2);
 
         return [
             'deductions' => $items,
+            'settlement_deductions' => $settlements,
             'deposits' => $deposits,
             'summary' => [
                 'total_tax_deducted_npr' => $totalDeducted,

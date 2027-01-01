@@ -131,20 +131,12 @@ class PayrollService
                 $regularSalary = Money::add($basicSalary, $allowance, 2);
                 $grossSalary = Money::sum([$regularSalary, $overtimePay, $festivalAllowance], 2);
 
-                $employeeSsf = '0.00';
-                $employerSsf = '0.00';
-                $employeePf = '0.00';
-                $employerPfGratuity = '0.00';
-
-                if ($contract->apply_ssf && $config) {
-                    $employeeSsf = Money::percent($basicSalary, $config->ssf_employee_rate, 2);
-                    $employerSsf = Money::percent($basicSalary, $config->ssf_employer_rate, 2);
-                } elseif ($contract->apply_pf_gratuity && $config) {
-                    $employeePf = Money::percent($basicSalary, $config->pf_employee_rate, 2);
-                    $employerPf = Money::percent($basicSalary, $config->pf_employer_rate, 2);
-                    $employerGrat = Money::percent($basicSalary, $config->gratuity_rate, 2);
-                    $employerPfGratuity = Money::add($employerPf, $employerGrat, 2);
-                }
+                [
+                    'employee_ssf_npr' => $employeeSsf,
+                    'employer_ssf_npr' => $employerSsf,
+                    'employee_pf_npr' => $employeePf,
+                    'employer_pf_gratuity_npr' => $employerPfGratuity,
+                ] = $this->retirementContributions($contract, $basicSalary, $config);
 
                 $declaration = EmployeeTaxDeclaration::where('employee_id', $emp->id)
                     ->where('fiscal_year_id', $period->fiscal_year_id)
@@ -567,11 +559,65 @@ class PayrollService
         });
     }
 
+    /**
+     * Monthly SSF, or provident fund and gratuity, on the basic salary of a contract.
+     *
+     * @return array{employee_ssf_npr: string, employer_ssf_npr: string, employee_pf_npr: string, employer_pf_gratuity_npr: string}
+     */
+    private function retirementContributions(EmploymentContract $contract, string $basicSalary, ?PayrollStatutoryConfig $config): array
+    {
+        $usesSsf = $contract->apply_ssf && $config;
+        $usesPfGratuity = ! $contract->apply_ssf && $contract->apply_pf_gratuity && $config;
+
+        return [
+            'employee_ssf_npr' => $usesSsf ? Money::percent($basicSalary, $config->ssf_employee_rate, 2) : '0.00',
+            'employer_ssf_npr' => $usesSsf ? Money::percent($basicSalary, $config->ssf_employer_rate, 2) : '0.00',
+            'employee_pf_npr' => $usesPfGratuity ? Money::percent($basicSalary, $config->pf_employee_rate, 2) : '0.00',
+            'employer_pf_gratuity_npr' => $usesPfGratuity
+                ? Money::add(
+                    Money::percent($basicSalary, $config->pf_employer_rate, 2),
+                    Money::percent($basicSalary, $config->gratuity_rate, 2),
+                    2
+                )
+                : '0.00',
+        ];
+    }
+
+    /**
+     * Salary tax on festival allowance, leave encashment and other dues paid at the end of a contract.
+     *
+     * @return array{gross_salary_npr: string, monthly_tax_npr: string, snapshot: ?array<string, mixed>}
+     */
+    private function settlementTax(EmploymentContract $contract, string $settlementDate, string $benefits): array
+    {
+        if (Money::isZero($benefits)) {
+            return ['gross_salary_npr' => '0.00', 'monthly_tax_npr' => '0.00', 'snapshot' => null];
+        }
+
+        $period = $this->journalService->resolveOpenPeriod($settlementDate);
+        $config = PayrollStatutoryConfig::where('fiscal_year_id', $period->fiscal_year_id)->where('is_active', true)->first();
+        $contributions = $this->retirementContributions($contract, Money::round($contract->basic_salary, 2), $config);
+        $contractEnd = $contract->end_date?->toDateString();
+
+        return $this->taxCalculator->calculateSettlementTax(
+            employee: $contract->employee,
+            contract: $contract,
+            period: $period,
+            employedUntil: $contractEnd !== null && $contractEnd < $settlementDate ? $contractEnd : $settlementDate,
+            benefitsNpr: $benefits,
+            regularMonthlyGrossNpr: Money::add($contract->basic_salary, $contract->allowance_amount, 2),
+            monthlyEmployeeSsfOrPfNpr: Money::add($contributions['employee_ssf_npr'], $contributions['employee_pf_npr'], 2),
+            declaration: EmployeeTaxDeclaration::where('employee_id', $contract->employee_id)
+                ->where('fiscal_year_id', $period->fiscal_year_id)
+                ->first(),
+        );
+    }
+
     public function createFinalSettlement(EmploymentContract $contract, array $data): FinalSettlement
     {
         return DB::transaction(function () use ($contract, $data) {
             $contract->load('employee');
-            $settlementDate = $data['settlement_date'];
+            $settlementDate = CarbonImmutable::parse($data['settlement_date'])->toDateString();
             $bs = BikramSambatCalendar::adToBs($settlementDate);
 
             $items = PayrollItem::where('employment_contract_id', $contract->id)
@@ -608,7 +654,11 @@ class PayrollService
             $otherDues = Money::round($data['other_statutory_dues_npr'] ?? '0', 2);
 
             $extraBenefits = Money::sum([$festivalDue, $leaveEncashment, $otherDues], 2);
-            $finalPayable = Money::add($outstandingSalary, $extraBenefits, 2);
+            $taxCalc = $this->settlementTax($contract, $settlementDate, $extraBenefits);
+            $grossBenefits = $taxCalc['gross_salary_npr'];
+            $benefitsTax = $taxCalc['monthly_tax_npr'];
+            $netBenefits = Money::sub($grossBenefits, $benefitsTax, 2);
+            $finalPayable = Money::add($outstandingSalary, $netBenefits, 2);
 
             $settlement = FinalSettlement::create([
                 'settlement_number' => $this->nextNumber('SETTLE', $bs['year'], FinalSettlement::class, 'settlement_number'),
@@ -619,12 +669,14 @@ class PayrollService
                 'total_salary_earned_npr' => Money::normalize($totalEarned, 4),
                 'total_salary_paid_npr' => Money::normalize($totalPaid, 4),
                 'outstanding_salary_npr' => Money::normalize($outstandingSalary, 4),
-                'total_tax_deducted_npr' => Money::normalize($totalTax, 4),
+                'total_tax_deducted_npr' => Money::add($totalTax, $benefitsTax, 4),
                 'total_employee_ssf_npr' => Money::normalize($totalEmpSsf, 4),
                 'total_employer_ssf_npr' => Money::normalize($totalEmprSsf, 4),
                 'festival_allowance_due_npr' => Money::normalize($festivalDue, 4),
                 'leave_encashment_npr' => Money::normalize($leaveEncashment, 4),
                 'other_statutory_dues_npr' => Money::normalize($otherDues, 4),
+                'benefits_tax_npr' => Money::normalize($benefitsTax, 4),
+                'tax_calculation_snapshot' => $taxCalc['snapshot'],
                 'final_payable_amount_npr' => Money::normalize($finalPayable, 4),
                 'status' => 'approved',
                 'notes' => $data['notes'] ?? null,
@@ -633,23 +685,36 @@ class PayrollService
 
             if (Money::gt($extraBenefits, '0')) {
                 $salaryPayableAccId = Account::where('code', '2300')->value('id');
+                $jeLines = [
+                    [
+                        'account_id' => $contract->salary_expense_account_id,
+                        'description' => 'Pro-rata festival allowance / leave encashment / statutory dues',
+                        'debit_npr' => $grossBenefits,
+                        'credit_npr' => '0',
+                    ],
+                ];
+                if (Money::gt($netBenefits, '0')) {
+                    $jeLines[] = [
+                        'account_id' => $salaryPayableAccId,
+                        'description' => "Final settlement payable to {$contract->employee->full_name}",
+                        'debit_npr' => '0',
+                        'credit_npr' => $netBenefits,
+                    ];
+                }
+                if (Money::gt($benefitsTax, '0')) {
+                    $jeLines[] = [
+                        'account_id' => Account::where('code', '2310')->value('id')
+                            ?? throw new LogicException('Account 2310 (Employee Tax Deduction Payable) is missing.'),
+                        'description' => "Employee Salary Tax / SST Payable — {$settlement->settlement_number}",
+                        'debit_npr' => '0',
+                        'credit_npr' => $benefitsTax,
+                    ];
+                }
+
                 $accrualJe = $this->journalService->createAndPost(
                     entryDate: $settlementDate,
                     description: "Final Settlement Benefits Accrual {$settlement->settlement_number} — {$contract->employee->full_name}",
-                    lines: [
-                        [
-                            'account_id' => $contract->salary_expense_account_id,
-                            'description' => 'Pro-rata festival allowance / leave encashment / statutory dues',
-                            'debit_npr' => $extraBenefits,
-                            'credit_npr' => '0',
-                        ],
-                        [
-                            'account_id' => $salaryPayableAccId,
-                            'description' => "Final settlement payable to {$contract->employee->full_name}",
-                            'debit_npr' => '0',
-                            'credit_npr' => $extraBenefits,
-                        ],
-                    ],
+                    lines: $jeLines,
                     sourceType: FinalSettlement::class,
                     sourceId: $settlement->id,
                 );
@@ -708,6 +773,7 @@ class PayrollService
 
             $this->auditLogger->log('final_settlement.created', $settlement, null, [
                 'settlement_number' => $settlement->settlement_number,
+                'benefits_tax_npr' => $benefitsTax,
                 'final_payable_amount_npr' => $finalPayable,
             ]);
 

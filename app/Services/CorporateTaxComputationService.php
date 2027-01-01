@@ -282,6 +282,8 @@ class CorporateTaxComputationService
                 'sec16_allowable_repairs_npr' => $allowableRepairs,
                 'sec16_excess_repair_capitalized_npr' => $schedule2['totals']['total_excess_repair_capitalized_npr'],
                 'assessable_income_before_caps_npr' => $assessableIncomeBeforeCaps,
+                'sec17_pollution_actual_npr' => $pollutionExpense,
+                'sec18_rd_actual_npr' => $rdExpense,
                 'sec17_18_actual_npr' => $combinedSec17_18,
                 'sec17_18_50pct_cap_npr' => $sec17_18Cap,
                 'sec17_18_allowable_npr' => $allowableSec17_18,

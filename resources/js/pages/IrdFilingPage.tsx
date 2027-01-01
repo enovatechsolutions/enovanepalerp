@@ -141,6 +141,7 @@ interface TaxComputationPayload {
     saved_record: {
         id: number;
         status: 'draft' | 'finalized';
+        accelerated_depreciation_eligible: boolean;
         provision_journal_entry?: { id: number; entry_number: string } | null;
     } | null;
     filing_deadlines: {
@@ -179,6 +180,8 @@ interface TaxComputationPayload {
         sec16_allowable_repairs_npr: string;
         sec16_excess_repair_capitalized_npr: string;
         assessable_income_before_caps_npr: string;
+        sec17_pollution_actual_npr: string;
+        sec18_rd_actual_npr: string;
         sec17_18_actual_npr: string;
         sec17_18_50pct_cap_npr: string;
         sec17_18_allowable_npr: string;
@@ -388,15 +391,19 @@ export function IrdFilingPage() {
                     ...prev,
                     corporate_tax_rate_percent: String(Number(r.data.tax_calculation.corporate_tax_rate_percent)),
                     it_export_concession_percent: String(Number(r.data.tax_calculation.it_export_concession_percent)),
+                    accelerated_depreciation_eligible: r.data.saved_record?.accelerated_depreciation_eligible ?? false,
                     brought_forward_loss_npr: String(Number(r.data.deductions.sec20_brought_forward_loss_npr)),
                     other_disallowed_expenses_npr: String(Number(r.data.add_backs.other_disallowed_expenses_npr)),
                     tax_exempt_income_npr: String(Number(r.data.deductions.tax_exempt_income_npr)),
-                    pollution_control_expense_npr: String(Number(r.data.deductions.sec17_18_actual_npr)),
+                    pollution_control_expense_npr: String(Number(r.data.deductions.sec17_pollution_actual_npr)),
+                    rd_expense_npr: String(Number(r.data.deductions.sec18_rd_actual_npr)),
                     donation_amount_npr: String(Number(r.data.deductions.sec12_donation_actual_npr)),
                 }));
             })
             .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load D-03 tax computation'));
     };
+
+    const sec17And18Claimed = Number(d03Form.pollution_control_expense_npr || 0) + Number(d03Form.rd_expense_npr || 0);
 
     const saveD03 = async (finalize: boolean, postProvisionJe: boolean) => {
         if (!selectedFyId) return;
@@ -1332,6 +1339,14 @@ export function IrdFilingPage() {
                                     />
                                 </div>
                             </div>
+                            {sec17And18Claimed > Number(d03?.add_backs.gl_pollution_rd_5240_added_back_npr ?? 0) && (
+                                <div className="alert alert--warn text-[12.5px]">
+                                    Pollution and R&amp;D add up to {formatMoney(sec17And18Claimed)}, but account 5240 holds{' '}
+                                    {formatMoney(d03?.add_backs.gl_pollution_rd_5240_added_back_npr ?? 0)}. The rest is already an expense in your
+                                    profit, so it is deducted twice unless you add it back under Other Disallowed Exp. Account 5240 covers both, so
+                                    take the R&amp;D part out of Pollution.
+                                </div>
+                            )}
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                                 <label className="inline-flex items-center gap-2 text-xs font-medium">
                                     <input
@@ -1393,7 +1408,7 @@ export function IrdFilingPage() {
                                     </tr>
                                     <tr>
                                         <td className="muted pl-6">
-                                            Add: Sec 21(2) Cash Vendor Disbursements &gt; NPR{' '}
+                                            Add: Sec 21(2) Cash Vendor Disbursements &gt;{' '}
                                             {formatMoney(d03.statutory_limits.sec21_cash_payment_limit_npr)}
                                         </td>
                                         <td className="r font-mono">{formatMoney(d03.add_backs.sec21_cash_vendor_payments_over_25k_npr)}</td>

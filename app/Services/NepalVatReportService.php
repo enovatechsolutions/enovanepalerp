@@ -10,6 +10,7 @@ use App\Models\CreditNote;
 use App\Models\DebitNote;
 use App\Models\ExpenseClaim;
 use App\Models\ExpenseClaimItem;
+use App\Models\FinalSettlement;
 use App\Models\FiscalPeriod;
 use App\Models\FiscalYear;
 use App\Models\Payment;
@@ -694,6 +695,12 @@ class NepalVatReportService
             ->orderBy('id')
             ->get();
 
+        $settlements = FinalSettlement::with('employee:id,employee_code,full_name,pan_number')
+            ->where('bs_date', 'like', $vatPeriod.'-%')
+            ->where('benefits_tax_npr', '>', 0)
+            ->orderBy('id')
+            ->get();
+
         $salaryTaxDeposits = PayrollStatutoryDeposit::where('bs_period', $vatPeriod)
             ->where('deposit_type', 'income_tax_tds')
             ->get();
@@ -721,8 +728,17 @@ class NepalVatReportService
         $vendorTdsSettled = '0.00';
         $sno = 1;
 
-        foreach ($payrollItems as $item) {
-            $split = $item->salaryTaxSplit();
+        $salaryTaxSources = [
+            ...$payrollItems->map(fn (PayrollItem $item) => [
+                $item, 'Salary Payroll', $item->payrollRun->payroll_number, $item->payrollRun->bs_date, $item->payrollRun->run_date,
+            ]),
+            ...$settlements->map(fn (FinalSettlement $settlement) => [
+                $settlement, 'Final Settlement', $settlement->settlement_number, $settlement->bs_date, $settlement->settlement_date,
+            ]),
+        ];
+
+        foreach ($salaryTaxSources as [$source, $sourceCategory, $sourceRef, $paymentDateBs, $paymentDateAd]) {
+            $split = $source->salaryTaxSplit();
             $sst11211Total = Money::add($sst11211Total, $split['sst_tax_npr'], 2);
             $remun11112Total = Money::add($remun11112Total, $split['remuneration_tax_npr'], 2);
 
@@ -738,12 +754,12 @@ class NepalVatReportService
 
                 $etdsRows[] = [
                     'sno' => $sno++,
-                    'source_category' => 'Salary Payroll',
-                    'source_ref' => $item->payrollRun->payroll_number,
-                    'withholdee_pan' => $item->employee?->pan_number,
-                    'withholdee_name' => $item->employee?->full_name,
-                    'payment_date_bs' => $item->payrollRun->bs_date,
-                    'payment_date_ad' => $item->payrollRun->run_date?->toDateString(),
+                    'source_category' => $sourceCategory,
+                    'source_ref' => $sourceRef,
+                    'withholdee_pan' => $source->employee?->pan_number,
+                    'withholdee_name' => $source->employee?->full_name,
+                    'payment_date_bs' => $paymentDateBs,
+                    'payment_date_ad' => $paymentDateAd?->toDateString(),
                     'payment_amount_npr' => $paymentAmt,
                     'tds_amount_npr' => $tdsAmt,
                     'revenue_code' => $revenueCode,

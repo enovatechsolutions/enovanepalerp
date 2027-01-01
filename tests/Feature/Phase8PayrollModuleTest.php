@@ -205,7 +205,7 @@ class Phase8PayrollModuleTest extends TestCase
             'filing_reference' => 'ETDS-SUB-9981',
         ])->assertStatus(201);
 
-        // 5. Generate & settle Final Settlement (unpaid month 3 = 19,800 + pro-rata festival allowance = 20,000 * 3 / 12 = 5,000)
+        // 5. Generate & settle Final Settlement (unpaid month 3 = 19,800 + pro-rata festival allowance = 20,000 * 3 / 12 = 5,000, less 1% tax of 50)
         $settle = $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/final-settlements', [
             'employment_contract_id' => $contractId,
             'settlement_date' => '2026-10-17',
@@ -217,9 +217,9 @@ class Phase8PayrollModuleTest extends TestCase
         $this->assertEquals('60000.0000', $settle->json('data.total_salary_earned_npr'));
         $this->assertEquals('39600.0000', $settle->json('data.total_salary_paid_npr'));
         $this->assertEquals('19800.0000', $settle->json('data.outstanding_salary_npr'));
-        $this->assertEquals('600.0000', $settle->json('data.total_tax_deducted_npr'));
+        $this->assertEquals('650.0000', $settle->json('data.total_tax_deducted_npr'));
         $this->assertEquals('5000.0000', $settle->json('data.festival_allowance_due_npr'));
-        $this->assertEquals('24800.0000', $settle->json('data.final_payable_amount_npr'));
+        $this->assertEquals('24750.0000', $settle->json('data.final_payable_amount_npr'));
         $this->assertEquals('paid', $settle->json('data.status'));
 
         $this->assertDatabaseHas('employment_contracts', ['id' => $contractId, 'status' => 'completed']);
@@ -243,9 +243,9 @@ class Phase8PayrollModuleTest extends TestCase
 
         $this->actingAs($accountant, 'sanctum')
             ->getJson('/api/v1/payroll-reports/tax-deposits')
-            ->assertJsonPath('data.summary.total_tax_deducted_npr', '600.00')
+            ->assertJsonPath('data.summary.total_tax_deducted_npr', '650.00')
             ->assertJsonPath('data.summary.total_tax_deposited_npr', '600.00')
-            ->assertJsonPath('data.summary.pending_etds_remittance_npr', '0.00');
+            ->assertJsonPath('data.summary.pending_etds_remittance_npr', '50.00');
 
         $this->actingAs($accountant, 'sanctum')
             ->getJson('/api/v1/payroll-reports/outstanding-salaries')

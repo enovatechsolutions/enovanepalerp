@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Employee;
 use App\Models\EmployeeTaxDeclaration;
 use App\Models\EmploymentContract;
+use App\Models\FinalSettlement;
 use App\Models\FiscalPeriod;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
@@ -75,6 +76,51 @@ class PayrollTaxCalculatorService
         ?EmployeeTaxDeclaration $declaration = null,
     ): array {
         $basis = $this->taxBasis($employee, $contract, $period, $monthlyEmployeeSsfOrPfNpr, $declaration);
+
+        return $this->grossUp($basis, $targetNetNpr, $regularTargetNetNpr);
+    }
+
+    /**
+     * Calculate the tax on benefits paid when employment ends. They are employment income of the
+     * year (ITA Sec 8(2)), so they are taxed on top of this year's payroll, with no pay to come.
+     *
+     * @param  string  $employedUntil  last day of employment
+     * @param  string  $regularMonthlyGrossNpr  monthly pay, used for contract months without approved payroll
+     * @return array{
+     *     gross_salary_npr: string,
+     *     monthly_tax_npr: string,
+     *     annualized_enova_income_npr: string,
+     *     other_employer_income_npr: string,
+     *     annualized_taxable_income_npr: string,
+     *     snapshot: array<string, mixed>
+     * }
+     */
+    public function calculateSettlementTax(
+        Employee $employee,
+        EmploymentContract $contract,
+        FiscalPeriod $period,
+        string $employedUntil,
+        string $benefitsNpr,
+        string $regularMonthlyGrossNpr,
+        string $monthlyEmployeeSsfOrPfNpr = '0.00',
+        ?EmployeeTaxDeclaration $declaration = null,
+    ): array {
+        $basis = $this->taxBasis($employee, $contract, $period, $monthlyEmployeeSsfOrPfNpr, $declaration, $employedUntil);
+        $basis['retirement_this_month_npr'] = '0.00';
+
+        if ($contract->employer_bears_tax) {
+            return $this->grossUp($basis, $benefitsNpr, Money::add($regularMonthlyGrossNpr, $monthlyEmployeeSsfOrPfNpr, 2));
+        }
+
+        return ['gross_salary_npr' => $benefitsNpr, ...$this->taxForMonth($basis, $benefitsNpr, $regularMonthlyGrossNpr)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $basis
+     * @return array<string, mixed>
+     */
+    private function grossUp(array $basis, string $targetNetNpr, string $regularTargetNetNpr): array
+    {
         $targetNet = Money::round($targetNetNpr, 2);
 
         [$finalGross, $finalCalc] = $this->solveGross($basis, Money::round($regularTargetNetNpr, 2));
@@ -105,7 +151,7 @@ class PayrollTaxCalculatorService
      */
     private function solveGross(array $basis, string $targetNet, ?string $regularMonthlyGrossNpr = null): array
     {
-        $empRet = $basis['monthly_retirement_npr'];
+        $empRet = $basis['retirement_this_month_npr'];
         $low = max(0, (int) Money::mul(Money::add($targetNet, $empRet, 2), '100', 0));
         $high = max(100, $low * 2 + 10000);
 
@@ -169,6 +215,7 @@ class PayrollTaxCalculatorService
         FiscalPeriod $period,
         string $monthlyEmployeeSsfOrPfNpr,
         ?EmployeeTaxDeclaration $declaration,
+        ?string $employedUntil = null,
     ): array {
         $fiscalYear = $period->fiscalYear;
         $slabs = PayrollTaxSlab::where('fiscal_year_id', $fiscalYear->id)
@@ -200,12 +247,14 @@ class PayrollTaxCalculatorService
             'declared_retirement_npr' => $declaration ? Money::round($declaration->approved_retirement_deduction_npr, 2) : '0.00',
             'life_insurance_npr' => $declaration ? Money::round($declaration->life_insurance_deduction_npr, 2) : '0.00',
             'monthly_retirement_npr' => Money::round($monthlyEmployeeSsfOrPfNpr, 2),
-            ...$this->yearToDate($employee, $contract, $period),
+            'retirement_this_month_npr' => Money::round($monthlyEmployeeSsfOrPfNpr, 2),
+            ...$this->yearToDate($employee, $contract, $period, $employedUntil ?? $contract->end_date?->toDateString()),
         ];
     }
 
     /**
-     * Approved payroll of the fiscal year so far, and how many months of the contract it leaves open.
+     * Approved payroll and final settlements of the fiscal year so far, and how many months of the
+     * contract they leave open.
      *
      * Months before this one that have no approved payroll (the company started using payroll
      * part-way through the year, or the run is still a draft) are counted as unrecorded.
@@ -215,12 +264,12 @@ class PayrollTaxCalculatorService
      *     ytd_retirement_npr: string,
      *     ytd_tax_npr: string,
      *     ytd_sst_npr: string,
-     *     recorded_months: int,
+     *     employed_months: int,
      *     unrecorded_months: int,
      *     remaining_months: int
      * }
      */
-    private function yearToDate(Employee $employee, EmploymentContract $contract, FiscalPeriod $period): array
+    private function yearToDate(Employee $employee, EmploymentContract $contract, FiscalPeriod $period, ?string $employedUntil): array
     {
         $items = PayrollItem::with('payrollRun:id,fiscal_period_id')
             ->where('employee_id', $employee->id)
@@ -232,19 +281,31 @@ class PayrollTaxCalculatorService
             ->get();
         $recordedPeriodIds = $items->pluck('payrollRun.fiscal_period_id')->unique()->reject(fn (int $id) => $id === $period->id);
 
+        $settlements = FinalSettlement::where('employee_id', $employee->id)
+            ->whereBetween('settlement_date', [$period->fiscalYear->start_date->toDateString(), $period->fiscalYear->end_date->toDateString()])
+            ->get();
+
         $openPeriods = FiscalPeriod::where('fiscal_year_id', $period->fiscal_year_id)
             ->where('end_date', '>=', $contract->start_date->toDateString())
-            ->when($contract->end_date, fn ($q) => $q->where('start_date', '<=', $contract->end_date->toDateString()))
+            ->when($employedUntil, fn ($q) => $q->where('start_date', '<=', $employedUntil))
             ->whereKeyNot($period->id)
             ->whereKeyNot($recordedPeriodIds->all())
             ->get();
 
+        $isEmployedThisMonth = $employedUntil === null || $period->start_date->toDateString() <= $employedUntil;
+
         return [
-            'ytd_gross_npr' => Money::sum($items->pluck('gross_salary_npr')->all(), 2),
+            'ytd_gross_npr' => Money::sum([
+                ...$items->pluck('gross_salary_npr'),
+                ...$settlements->map(fn (FinalSettlement $settlement) => $settlement->grossBenefitsNpr()),
+            ], 2),
             'ytd_retirement_npr' => Money::sum($items->flatMap(fn (PayrollItem $item) => [$item->employee_ssf_npr, $item->employee_pf_npr])->all(), 2),
-            'ytd_tax_npr' => Money::sum($items->pluck('income_tax_tds_npr')->all(), 2),
-            'ytd_sst_npr' => Money::sum($items->map(fn (PayrollItem $item) => $item->salaryTaxSplit()['sst_tax_npr'])->all(), 2),
-            'recorded_months' => $recordedPeriodIds->count(),
+            'ytd_tax_npr' => Money::sum([...$items->pluck('income_tax_tds_npr'), ...$settlements->pluck('benefits_tax_npr')], 2),
+            'ytd_sst_npr' => Money::sum(
+                collect([...$items, ...$settlements])->map(fn (PayrollItem|FinalSettlement $paid) => $paid->salaryTaxSplit()['sst_tax_npr'])->all(),
+                2
+            ),
+            'employed_months' => $recordedPeriodIds->count() + $openPeriods->count() + ($isEmployedThisMonth ? 1 : 0),
             'unrecorded_months' => $openPeriods->where('start_date', '<', $period->start_date)->count(),
             'remaining_months' => $openPeriods->where('start_date', '>', $period->start_date)->count() + 1,
         ];
@@ -271,18 +332,18 @@ class PayrollTaxCalculatorService
             $monthlyGrossNpr,
             Money::mul($regularMonthlyGrossNpr, (string) $assumedMonths, 4),
         ], 2);
-        $annualRetirement = Money::add(
+        $annualRetirement = Money::sum([
             $basis['ytd_retirement_npr'],
-            Money::mul($basis['monthly_retirement_npr'], (string) ($assumedMonths + 1), 4),
-            2
-        );
+            $basis['retirement_this_month_npr'],
+            Money::mul($basis['monthly_retirement_npr'], (string) $assumedMonths, 4),
+        ], 2);
         $annual = $this->annualTax($basis, $annualGross, $annualRetirement);
 
         $taxCovered = $basis['ytd_tax_npr'];
         $sstCovered = $basis['ytd_sst_npr'];
         if ($unrecordedMonths > 0) {
             // Tax on the regular pay of unrecorded months is taken as withheld outside this payroll
-            $monthsInYear = $basis['recorded_months'] + $unrecordedMonths + $remainingMonths;
+            $monthsInYear = $basis['employed_months'];
             $regularYear = $this->annualTax(
                 $basis,
                 Money::round(Money::mul($regularMonthlyGrossNpr, (string) $monthsInYear, 4), 2),
@@ -293,7 +354,11 @@ class PayrollTaxCalculatorService
             $sstCovered = Money::add($sstCovered, $unrecordedShare($regularYear['sst_npr']), 4);
         }
 
-        $monthlyTax = $this->spreadOverRemainingMonths($annual['tax_npr'], $taxCovered, $remainingMonths);
+        // Tax can only be withheld from what is being paid
+        $monthlyTax = $this->lowest([
+            $this->spreadOverRemainingMonths($annual['tax_npr'], $taxCovered, $remainingMonths),
+            Money::sub($monthlyGrossNpr, $basis['retirement_this_month_npr'], 2),
+        ]);
         $monthlySst = $this->spreadOverRemainingMonths($annual['sst_npr'], $sstCovered, $remainingMonths);
         if (Money::gt($monthlySst, $monthlyTax)) {
             $monthlySst = $monthlyTax;
