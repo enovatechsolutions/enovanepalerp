@@ -135,7 +135,9 @@ class ExpenseClaimService
                 throw new LogicException("Claim {$locked->claim_number} is already {$locked->status}.");
             }
 
-            $this->assertVatPeriodUnlocked($locked->vat_period);
+            if ($this->hasVatReturnImpact($locked)) {
+                $this->assertVatPeriodUnlocked($locked->vat_period);
+            }
 
             $settings = CompanySetting::current() ?? throw new LogicException('Company settings missing.');
             $payableCode = $locked->claim_type === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT ? '2350' : '2340';
@@ -256,7 +258,7 @@ class ExpenseClaimService
     public function reverseClaim(ExpenseClaim $claim, string $reversalDate, string $reason): ExpenseClaim
     {
         return DB::transaction(function () use ($claim, $reversalDate, $reason) {
-            $locked = ExpenseClaim::with('journalEntry')->lockForUpdate()->findOrFail($claim->id);
+            $locked = ExpenseClaim::with(['journalEntry', 'items'])->lockForUpdate()->findOrFail($claim->id);
 
             if ($locked->status !== ExpenseClaim::STATUS_APPROVED) {
                 throw new LogicException('Only approved unpaid claims can be reversed.');
@@ -265,7 +267,9 @@ class ExpenseClaimService
                 throw new LogicException('Cannot reverse a claim that already has settlements posted. Reverse settlements first.');
             }
 
-            $this->assertVatPeriodUnlocked($locked->vat_period);
+            if ($this->hasVatReturnImpact($locked)) {
+                $this->assertVatPeriodUnlocked($locked->vat_period);
+            }
 
             if ($locked->journalEntry) {
                 $this->journalService->reverseEntry($locked->journalEntry, $reversalDate, $reason);
@@ -679,6 +683,18 @@ class ExpenseClaimService
             ],
             'lines' => $lines,
         ];
+    }
+
+    private function hasVatReturnImpact(ExpenseClaim $claim): bool
+    {
+        if (Money::gt((string) $claim->input_vat_total_npr, '0')) {
+            return true;
+        }
+
+        return $claim->items->contains(
+            fn (ExpenseClaimItem $item): bool => $item->invoice_type === ExpenseClaimItem::INVOICE_FULL_TAX
+                || Money::gt((string) $item->vat_amount_npr, '0')
+        );
     }
 
     private function assertVatPeriodUnlocked(string $vatPeriod): void

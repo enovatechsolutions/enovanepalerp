@@ -6,6 +6,7 @@ use App\Models\Account;
 use App\Models\BankAccount;
 use App\Models\Employee;
 use App\Models\ExpenseClaim;
+use App\Models\FiscalPeriod;
 use App\Models\TaxRate;
 use App\Models\TdsCategory;
 use App\Models\TdsEntry;
@@ -215,5 +216,69 @@ class ExpenseReimbursementAndDirectorPaymentTest extends TestCase
 
         $settleRes->assertCreated();
         $this->assertNotNull($settleRes->json('compliance_warning'));
+    }
+
+    public function test_non_vat_director_claim_can_post_in_vat_locked_period_while_vat_claim_is_blocked(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+        $hostingAccount = Account::where('code', '5010')->firstOrFail();
+        $vat13 = TaxRate::where('code', 'VAT-13')->firstOrFail();
+
+        FiscalPeriod::where('period_code', '2083-05')->update(['is_vat_locked' => true]);
+
+        // Non-VAT claim in VAT-locked (but open) period 2083-05 must succeed
+        $nonVatRes = $this->actingAs($accountant, 'sanctum')
+            ->postJson('/api/v1/expense-claims', [
+                'claim_type' => 'director_personal_payment',
+                'claimant_name' => 'Maya Rai',
+                'claim_date' => '2026-08-25',
+                'title' => 'Personal Webhosting Without VAT',
+                'director_fund_source' => 'personal_bank_transfer',
+                'approve_immediately' => true,
+                'items' => [
+                    [
+                        'expense_date' => '2026-08-25',
+                        'expense_account_id' => $hostingAccount->id,
+                        'vendor_name' => 'Hosting Provider',
+                        'invoice_type' => 'no_bill',
+                        'payment_method_by_claimant' => 'bank_transfer',
+                        'description' => 'Webhosting Purchase',
+                        'subtotal_npr' => 6680,
+                        'vat_claimability' => 'none',
+                    ],
+                ],
+            ]);
+
+        $nonVatRes->assertCreated()
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.net_reimbursable_npr', '6680.0000');
+
+        // VAT-bearing claim in VAT-locked period 2083-05 must still be rejected
+        $vatRes = $this->actingAs($accountant, 'sanctum')
+            ->postJson('/api/v1/expense-claims', [
+                'claim_type' => 'director_personal_payment',
+                'claimant_name' => 'Maya Rai',
+                'claim_date' => '2026-08-25',
+                'title' => 'VAT Bill in Locked VAT Period',
+                'director_fund_source' => 'personal_bank_transfer',
+                'approve_immediately' => true,
+                'items' => [
+                    [
+                        'expense_date' => '2026-08-25',
+                        'expense_account_id' => $hostingAccount->id,
+                        'vendor_name' => 'VAT Hosting Provider',
+                        'vendor_pan' => '600999888',
+                        'vendor_invoice_no' => 'INV-99',
+                        'invoice_type' => 'full_tax_invoice',
+                        'payment_method_by_claimant' => 'bank_transfer',
+                        'description' => 'VAT Webhosting Purchase',
+                        'subtotal_npr' => 6680,
+                        'tax_rate_id' => $vat13->id,
+                        'vat_claimability' => 'full',
+                    ],
+                ],
+            ]);
+
+        $vatRes->assertStatus(422);
     }
 }
