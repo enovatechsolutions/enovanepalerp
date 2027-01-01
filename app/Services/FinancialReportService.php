@@ -11,7 +11,9 @@ class FinancialReportService
 {
     public function trialBalance(?string $fromDate = null, ?string $toDate = null): array
     {
-        $accounts = Account::where('sub_type', '!=', 'header')->orderBy('code')->get();
+        $accounts = Account::where(function ($query) {
+            $query->whereNull('sub_type')->orWhere('sub_type', '!=', 'header');
+        })->orderBy('code')->get();
 
         $query = JournalEntryLine::query()
             ->join('journal_entries', 'journal_entries.id', '=', 'journal_entry_lines.journal_entry_id')

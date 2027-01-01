@@ -234,4 +234,44 @@ class Phase7ReportsAndComplianceTest extends TestCase
             ->get('/api/v1/attachments/'.$att->json('data.id').'/download')
             ->assertOk();
     }
+
+    public function test_custom_accounts_with_null_subtype_appear_in_trial_balance_and_balance_sheet(): void
+    {
+        $accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+
+        $clearing = Account::create([
+            'code' => '1030',
+            'name' => 'Undeposited Funds (Null Sub-Type)',
+            'type' => 'asset',
+            'sub_type' => null,
+            'normal_balance' => 'debit',
+            'is_system' => false,
+            'is_control_account' => false,
+        ]);
+
+        $advance = Account::where('code', '3010')->firstOrFail();
+
+        $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/journal-entries', [
+            'entry_date' => '2026-09-05',
+            'description' => 'Receipt into null sub_type clearing account',
+            'post_immediately' => true,
+            'lines' => [
+                ['account_id' => $clearing->id, 'debit_npr' => 3000, 'credit_npr' => 0],
+                ['account_id' => $advance->id, 'debit_npr' => 0, 'credit_npr' => 3000],
+            ],
+        ])->assertStatus(201);
+
+        $this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/reports/trial-balance')
+            ->assertOk()
+            ->assertJsonPath('data.is_balanced', true)
+            ->assertJsonPath('data.total_closing_debit_npr', '3000.00')
+            ->assertJsonFragment(['code' => '1030']);
+
+        $this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/reports/balance-sheet?as_of_date=2026-09-30')
+            ->assertOk()
+            ->assertJsonPath('data.is_balanced', true)
+            ->assertJsonPath('data.total_assets_npr', '3000.00');
+    }
 }
