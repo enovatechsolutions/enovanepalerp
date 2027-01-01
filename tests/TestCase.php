@@ -32,6 +32,7 @@ abstract class TestCase extends BaseTestCase
     protected function setUpTraits(): array
     {
         $this->assertSafeDatabase();
+        $this->withoutVite();
 
         $uses = parent::setUpTraits();
 

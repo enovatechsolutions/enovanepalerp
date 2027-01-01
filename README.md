@@ -1,8 +1,17 @@
 # Enova ERP
 
-A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency invoicing, and Nepal payroll system for one or many Nepali companies using **Laravel 13**, **React 19 + TypeScript**, and **MySQL**.
+**Enova ERP is an open-source accounting, tax, and payroll system for Nepali companies.** It covers double-entry accounting, Nepal VAT and TDS, multi-currency invoicing, and Nepal payroll, for one or many companies. It is built with **Laravel 13**, **React 19 + TypeScript**, and **MySQL**.
+
+- **Host it yourself:** Free to use, change, and share under the [AGPL-3.0 license](#license). Start with the [Quick Start](#quick-start-local-development).
+- **Cloud version: available soon.** It is for companies that do not want to run their own server.
 
 > **Compliance Notice:** This application generates Nepal VAT registers (Schedules 7, 8, 9, and 10), IRD portal filing summaries, Annex 13 reconciliations, and payroll TDS/SSF calculations for internal accounting review and manual/authorized filing on the Inland Revenue Department (IRD) Taxpayer Portal. It is **not** an IRD-certified CBMS / e-billing system and does not submit returns automatically.
+
+![Dashboard with cash, revenue, receivables, profit, payables and the VAT of the month](.github/screenshots/dashboard.png)
+
+![VAT return of one Nepali month with Schedules 7 and 10](.github/screenshots/vat-return.png)
+
+The screenshots show the demo company with invented figures.
 
 ---
 
@@ -12,7 +21,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 | --- | --- |
 | **Backend** | PHP `>= 8.4.1` (tested on PHP 8.5), Laravel `^13.17`, Laravel Sanctum `^4.0` |
 | **Database** | MySQL (`enova_accounting` / `enova_accounting_test` for PHPUnit) |
-| **Frontend** | React `^19.3`, TypeScript `^7.0`, React Router `^7.18`, Tailwind CSS `^4.0`, Vite `^8.0`, Lucide Icons, GSAP |
+| **Frontend** | React `^19.3`, TypeScript `^7.0`, React Router `^7.18`, Tailwind CSS `^4.0`, Vite `^8.0`, Lucide Icons |
 | **Quality & Testing** | PHPUnit `^12.5`, Laravel Pint `^1.27` |
 
 ---
@@ -33,7 +42,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 ### 3. Nepal Tax & IRD Compliance
 - **Tax Rates & TDS Categories** (`/tax-config`): Effective-date versioned VAT and TDS categories (e.g., `TDS-FOREIGN-SAAS-15`).
 - **VAT Schedules (7, 8, 9, 10)** (`/vat-reports`):
-  - **Schedule 7 (Purchase Register)**, **Schedule 8 (Sales Register)**, **Schedule 9 (VAT Return Summary)**, and **Schedule 10** finalization & settlement journal posting.
+  - **Schedule 7 (VAT Account Ledger)**, **Schedule 8 (Purchase Register)**, **Schedule 9 (Sales Register)**, and **Schedule 10 (VAT Return)** with finalization & settlement journal posting.
 - **IRD Portal Filing Sheet** (`/ird-filing`):
   - Auditor-ready single-screen summary matching IRD portal sections: VAT Return box values, Monthly e-TDS return breakdown (party PAN, gross, TDS, section code, deposit status), Annual Income Tax Sec 94 advance tax installments (`40%` Poush / `70%` Chaitra / `100%` Ashadh), and Annex 13 high-value party threshold check (NPR 100,000+ counterparties).
 - **Financial Statements & Compliance** (`/financial-reports`): Trial Balance, Profit & Loss, Balance Sheet, Cash Flow, Annex 13, and Sec 94 Advance Tax tracking (`1250` Advance Income Tax Receivable).
@@ -88,7 +97,7 @@ tests/Feature/                 # PHPUnit feature tests
 ## Quick Start (Local Development)
 
 ### Prerequisites
-- **PHP** `>= 8.4.1` with `pdo_mysql`, `mbstring`, `openssl`, `tokenizer`, `xml`
+- **PHP** `>= 8.4.1` with `pdo_mysql`, `bcmath`, `mbstring`, `openssl`, `tokenizer`, `xml`
 - **Composer** `>= 2.x`
 - **Node.js** `>= 20.x` & **npm**
 - **MySQL** `>= 8.0` (tested with MySQL 8.4). MariaDB `>= 10.6` should work with `DB_CONNECTION=mariadb`, but is not tested. Other databases are refused.
@@ -96,6 +105,8 @@ tests/Feature/                 # PHPUnit feature tests
 ### 1. Clone & Install Dependencies
 
 ```bash
+git clone https://github.com/enovatechsolutions/enovanepalerp.git
+cd enovanepalerp
 composer install
 npm install
 ```
@@ -279,6 +290,14 @@ The account needs PHP 8.4.1 or later and MySQL 8.0 or later, or MariaDB 10.6 or 
 
 ---
 
+## Contributing
+
+Report bugs and suggest features in [GitHub Issues](https://github.com/enovatechsolutions/enovanepalerp/issues), but report security problems as described in [SECURITY.md](SECURITY.md). Pull requests are welcome. For a larger change, open an issue first. Before you send a pull request, run the checks in [Testing & Verification](#testing--verification) and add a test for changed behavior.
+
+---
+
 ## License
 
-This project is open-sourced under the [MIT License](https://opensource.org/licenses/MIT).
+Copyright (C) 2026-2027 Enova Tech Solution Pvt. Ltd.
+
+Enova ERP is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). You may use, change, and share it. Whoever shares a changed version, or lets other people use one over a network, must offer them its source code under the same license. It comes without any warranty.
