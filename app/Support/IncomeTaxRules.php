@@ -44,6 +44,7 @@ final class IncomeTaxRules
 
     /**
      * Sec 11: share of IT service export income that is exempt. It was 75% for FY 2082/83 only.
+     * Other exports do not get it, so a company has to claim it in its D-03.
      */
     public static function itExportConcessionPercent(int $fiscalStartBsYear): string
     {

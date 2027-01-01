@@ -155,11 +155,13 @@ Route::prefix('v1')->group(function () {
         Route::post('/payments/disbursements', [PaymentController::class, 'storeDisbursement'])->middleware('permission:payments.post');
         Route::post('/payments/{payment}/clear-cheque', [PaymentController::class, 'clearCheque'])->middleware('permission:payments.post');
         Route::post('/payments/{payment}/bounce-cheque', [PaymentController::class, 'bounceCheque'])->middleware('permission:payments.reverse|payments.post');
+        Route::post('/payments/{payment}/reverse', [PaymentController::class, 'reverse'])->middleware('permission:payments.reverse');
         Route::post('/bank-transfers', [PaymentController::class, 'bankTransfer'])->middleware('permission:payments.post');
 
         Route::get('/tds-entries', [PaymentController::class, 'tdsEntries'])->middleware('permission:tds.view');
         Route::post('/tds-entries/{tdsEntry}/settle', [PaymentController::class, 'settleTdsPayable'])->middleware('permission:tds.manage');
         Route::post('/tds-entries/{tdsEntry}/verify', [PaymentController::class, 'verifyTdsReceivable'])->middleware('permission:tds.manage');
+        Route::post('/tds-entries/{tdsEntry}/unverify', [PaymentController::class, 'undoTdsVerification'])->middleware('permission:tds.manage');
 
         // Nepal VAT Schedules (7, 8, 9, 10) & IRD Portal Filing Pack
         Route::get('/vat-reports/schedule-9', [VatReportController::class, 'schedule9'])->middleware('permission:vat_reports.view');

@@ -17,6 +17,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\VatReturn;
 use App\Services\JournalPostingService;
+use App\Services\JournalReversalService;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,10 @@ use LogicException;
 
 class JournalEntryController extends Controller
 {
-    public function __construct(private readonly JournalPostingService $journalService) {}
+    public function __construct(
+        private readonly JournalPostingService $journalService,
+        private readonly JournalReversalService $reversalService,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -48,13 +52,28 @@ class JournalEntryController extends Controller
             $query->where('vat_period', $request->string('vat_period')->toString());
         }
 
+        if ($request->filled('search')) {
+            $term = $request->string('search')->toString();
+            $query->where(function ($q) use ($term) {
+                $q->where('entry_number', 'like', "%{$term}%")
+                    ->orWhere('description', 'like', "%{$term}%")
+                    ->orWhere('bs_date', 'like', "%{$term}%")
+                    ->orWhereHas('lines', function ($line) use ($term) {
+                        $line->where('description', 'like', "%{$term}%")
+                            ->orWhereHas('client', fn ($client) => $client->where('name', 'like', "%{$term}%"))
+                            ->orWhereHas('vendor', fn ($vendor) => $vendor->where('name', 'like', "%{$term}%"))
+                            ->orWhereHas('account', fn ($account) => $account->where('name', 'like', "%{$term}%")->orWhere('code', 'like', "%{$term}%"));
+                    });
+            });
+        }
+
         $entries = $query->limit(100)->get();
         $sourcesByKey = $this->loadSourcesMap($entries, false);
 
         $entries->each(function (JournalEntry $entry) use ($sourcesByKey): void {
             $source = $this->lookupSource($entry, $sourcesByKey);
             $entry->setAttribute('source_summary', $this->buildSourceSummary($entry, $source));
-            $entry->setAttribute('belongs_to_payroll', $entry->belongsToPayroll());
+            $entry->setAttribute('corrected_elsewhere', $this->reversalService->correctedElsewhere($entry));
         });
 
         return response()->json(['data' => $entries]);
@@ -80,7 +99,7 @@ class JournalEntryController extends Controller
 
         $journalEntry->setAttribute('source_summary', $this->buildSourceSummary($journalEntry, $source));
         $journalEntry->setAttribute('source_detail', $this->buildSourceDetail($journalEntry, $source));
-        $journalEntry->setAttribute('belongs_to_payroll', $journalEntry->belongsToPayroll());
+        $journalEntry->setAttribute('corrected_elsewhere', $this->reversalService->correctedElsewhere($journalEntry));
 
         return response()->json([
             'data' => $journalEntry,
@@ -133,15 +152,8 @@ class JournalEntryController extends Controller
             'reason' => ['required', 'string', 'max:300'],
         ]);
 
-        if ($journalEntry->belongsToPayroll()) {
-            return response()->json([
-                'message' => "{$journalEntry->entry_number} belongs to payroll and cannot be reversed here. "
-                    .'Reverse the payroll run or salary payment on the Payroll page. For a final settlement or a tax deposit, post a correcting journal entry.',
-            ], 422);
-        }
-
         try {
-            $reversal = $this->journalService->reverseEntry(
+            $reversal = $this->reversalService->reverse(
                 $journalEntry,
                 $validated['reversal_date'],
                 $validated['reason']

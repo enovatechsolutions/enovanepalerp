@@ -145,6 +145,22 @@ class PaymentController extends Controller
         }
     }
 
+    public function reverse(Request $request, Payment $payment): JsonResponse
+    {
+        $validated = $request->validate([
+            'reversal_date' => ['required', 'date'],
+            'reason' => ['required', 'string', 'max:300'],
+        ]);
+
+        try {
+            return response()->json([
+                'data' => $this->paymentService->reversePayment($payment, $validated['reversal_date'], $validated['reason']),
+            ]);
+        } catch (InvalidArgumentException|LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
     public function tdsEntries(Request $request): JsonResponse
     {
         $query = TdsEntry::with(['party', 'tdsCategory:id,code,name,section_ref,rate'])
@@ -191,6 +207,15 @@ class PaymentController extends Controller
 
         try {
             return response()->json(['data' => $this->paymentService->verifyTdsReceivable($tdsEntry, $validated['certificate_no'])]);
+        } catch (LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function undoTdsVerification(TdsEntry $tdsEntry): JsonResponse
+    {
+        try {
+            return response()->json(['data' => $this->paymentService->undoTdsVerification($tdsEntry)]);
         } catch (LogicException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

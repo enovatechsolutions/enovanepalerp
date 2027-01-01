@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\BankStatement;
+use App\Models\BankStatementLine;
 use App\Models\CompanySetting;
 use App\Models\FiscalPeriod;
 use App\Models\JournalEntry;
@@ -126,9 +128,12 @@ class JournalPostingService
         });
     }
 
-    public function reverseEntry(JournalEntry $entry, string $reversalDate, string $reason): JournalEntry
+    /**
+     * @param  bool  $bankShowsBoth  true for a bounced cheque, whose payment and return are both on the bank statement
+     */
+    public function reverseEntry(JournalEntry $entry, string $reversalDate, string $reason, bool $bankShowsBoth = false): JournalEntry
     {
-        return DB::transaction(function () use ($entry, $reversalDate, $reason) {
+        return DB::transaction(function () use ($entry, $reversalDate, $reason, $bankShowsBoth) {
             $original = JournalEntry::with('lines')->lockForUpdate()->findOrFail($entry->id);
 
             if ($original->status !== JournalEntry::STATUS_POSTED) {
@@ -166,6 +171,10 @@ class JournalPostingService
                 'reversed_by_entry_id' => $reversal->id,
             ]);
 
+            if (! $bankShowsBoth) {
+                $this->leaveBankLinesUnexplained($original);
+            }
+
             $this->auditLogger->log('journal_entry.reversed', $original, null, [
                 'original_entry_number' => $original->entry_number,
                 'reversal_entry_number' => $reversal->entry_number,
@@ -174,6 +183,21 @@ class JournalPostingService
 
             return $reversal;
         });
+    }
+
+    /**
+     * The books no longer contain the entry, so it cannot explain a line of a bank statement that is still open.
+     */
+    private function leaveBankLinesUnexplained(JournalEntry $entry): void
+    {
+        BankStatementLine::whereIn('matched_journal_line_id', $entry->lines->modelKeys())
+            ->whereRelation('bankStatement', 'status', BankStatement::STATUS_OPEN)
+            ->update([
+                'match_status' => BankStatementLine::STATUS_UNMATCHED,
+                'matched_journal_line_id' => null,
+                'matched_at' => null,
+                'matched_by' => null,
+            ]);
     }
 
     public function resolveOpenPeriod(string $entryDate): FiscalPeriod

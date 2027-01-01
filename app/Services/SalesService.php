@@ -88,39 +88,41 @@ class SalesService
 
     public function convertQuotationToInvoice(Quotation $quotation, string $invoiceDate): SalesInvoice
     {
-        if ($quotation->status === 'converted' && $quotation->converted_invoice_id) {
-            throw new LogicException('Quotation has already been converted to an invoice.');
-        }
+        return DB::transaction(function () use ($quotation, $invoiceDate) {
+            $locked = Quotation::with(['items', 'client'])->lockForUpdate()->findOrFail($quotation->id);
 
-        $quotation->load('items', 'client');
+            if ($locked->status === 'converted' && $locked->converted_invoice_id) {
+                throw new LogicException('Quotation has already been converted to an invoice.');
+            }
 
-        $invoice = $this->createInvoice([
-            'client_id' => $quotation->client_id,
-            'quotation_id' => $quotation->id,
-            'invoice_date' => $invoiceDate,
-            'due_date' => date('Y-m-d', strtotime($invoiceDate." +{$quotation->client->payment_terms_days} days")),
-            'supply_type' => $quotation->supply_type,
-            'currency_code' => $quotation->currency_code,
-            'exchange_rate' => $quotation->exchange_rate,
-            'notes' => $quotation->notes,
-            'items' => $quotation->items->map(fn (QuotationItem $item) => [
-                'item_id' => $item->item_id,
-                'description' => $item->description,
-                'quantity' => $item->quantity,
-                'unit' => $item->unit,
-                'unit_price' => $item->unit_price,
-                'discount_amount' => $item->discount_amount,
-                'tax_rate_id' => $item->tax_rate_id,
-                'revenue_account_id' => $item->revenue_account_id,
-            ])->all(),
-        ]);
+            $invoice = $this->createInvoice([
+                'client_id' => $locked->client_id,
+                'quotation_id' => $locked->id,
+                'invoice_date' => $invoiceDate,
+                'due_date' => date('Y-m-d', strtotime($invoiceDate." +{$locked->client->payment_terms_days} days")),
+                'supply_type' => $locked->supply_type,
+                'currency_code' => $locked->currency_code,
+                'exchange_rate' => $locked->exchange_rate,
+                'notes' => $locked->notes,
+                'items' => $locked->items->map(fn (QuotationItem $item) => [
+                    'item_id' => $item->item_id,
+                    'description' => $item->description,
+                    'quantity' => $item->quantity,
+                    'unit' => $item->unit,
+                    'unit_price' => $item->unit_price,
+                    'discount_amount' => $item->discount_amount,
+                    'tax_rate_id' => $item->tax_rate_id,
+                    'revenue_account_id' => $item->revenue_account_id,
+                ])->all(),
+            ]);
 
-        $quotation->update([
-            'status' => 'converted',
-            'converted_invoice_id' => $invoice->id,
-        ]);
+            $locked->update([
+                'status' => 'converted',
+                'converted_invoice_id' => $invoice->id,
+            ]);
 
-        return $invoice;
+            return $invoice;
+        });
     }
 
     public function createInvoice(array $data): SalesInvoice
@@ -271,7 +273,7 @@ class SalesService
             if ($locked->status !== SalesInvoice::STATUS_POSTED) {
                 throw new LogicException('Only posted invoices can be reversed.');
             }
-            if (Money::gt($locked->paid_amount, '0') || Money::gt($locked->credited_amount, '0')) {
+            if (Money::gt($locked->paid_amount, '0') || Money::gt($locked->tds_withheld_amount, '0') || Money::gt($locked->credited_amount, '0')) {
                 throw new LogicException('Cannot reverse an invoice that already has payments or credit notes applied.');
             }
 

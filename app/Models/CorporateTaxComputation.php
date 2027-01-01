@@ -56,4 +56,17 @@ class CorporateTaxComputation extends Model
     {
         return $this->belongsTo(JournalEntry::class, 'provision_journal_entry_id');
     }
+
+    /**
+     * Without its posted provision the return is a draft again.
+     */
+    public function reopen(): void
+    {
+        $this->update([
+            'provision_journal_entry_id' => null,
+            'status' => self::STATUS_DRAFT,
+            'finalized_at' => null,
+            'finalized_by' => null,
+        ]);
+    }
 }

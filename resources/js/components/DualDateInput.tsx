@@ -58,9 +58,20 @@ export function DualDateInput({
     const [viewMonth, setViewMonth] = useState<number>(fallbackMonth);
 
     const rootRef = useRef<HTMLDivElement>(null);
+    const bsInputRef = useRef<HTMLInputElement>(null);
+    const invalidHint = `No such BS date. Use YYYY-MM-DD (${BS_YEARS[0]}–${BS_YEARS[BS_YEARS.length - 1]})`;
 
     useEffect(() => {
-        setBsDraft(bsInfo?.formatted ?? '');
+        bsInputRef.current?.setCustomValidity(bsInvalid ? invalidHint : '');
+    }, [bsInvalid, invalidHint, mode]);
+
+    useEffect(() => {
+        setBsDraft((draft) => {
+            const typed = parseBsDate(draft);
+            // "2083-09-1" is a date already, but the user may still be typing "2083-09-17".
+            const isSameDate = typed && bsInfo && formatBsDate(typed.year, typed.month, typed.day) === bsInfo.formatted;
+            return isSameDate ? draft : (bsInfo?.formatted ?? '');
+        });
         setBsInvalid(false);
         if (bsInfo) {
             setViewYear(bsInfo.year);
@@ -134,6 +145,7 @@ export function DualDateInput({
         }
         const parsed = parseBsDate(bsDraft);
         if (!parsed) {
+            if (bsInvalid) return;
             setBsDraft(bsInfo?.formatted ?? '');
             setBsInvalid(false);
         } else {
@@ -190,6 +202,7 @@ export function DualDateInput({
     const renderBsInput = (isPrimary: boolean) => (
         <div className={`dual-date__bs-wrap ${bsInvalid ? 'is-invalid' : ''}`}>
             <input
+                ref={bsInputRef}
                 type="text"
                 inputMode="numeric"
                 value={bsDraft}
@@ -269,7 +282,7 @@ export function DualDateInput({
 
             {bsInvalid && (
                 <div className="dual-date__hint" role="status">
-                    Use BS YYYY-MM-DD ({minYear}–{maxYear})
+                    {invalidHint}
                 </div>
             )}
 

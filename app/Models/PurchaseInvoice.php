@@ -127,6 +127,11 @@ class PurchaseInvoice extends Model
         return $this->hasMany(PurchaseInvoiceItem::class);
     }
 
+    public function debitNotes(): HasMany
+    {
+        return $this->hasMany(DebitNote::class);
+    }
+
     public function tdsCategory(): BelongsTo
     {
         return $this->belongsTo(TdsCategory::class);

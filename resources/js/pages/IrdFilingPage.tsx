@@ -199,6 +199,7 @@ interface TaxComputationPayload {
         net_taxable_income_npr: string;
         corporate_tax_rate_percent: string;
         it_export_concession_percent: string;
+        it_export_concession_allowed_percent: string;
         effective_export_tax_rate_percent: string;
         domestic_taxable_income_npr: string;
         export_taxable_income_npr: string;
@@ -260,7 +261,7 @@ export function IrdFilingPage() {
     const [d03, setD03] = useState<TaxComputationPayload | null>(null);
     const [d03Form, setD03Form] = useState({
         corporate_tax_rate_percent: '25',
-        it_export_concession_percent: '50',
+        it_export_concession_percent: '0',
         accelerated_depreciation_eligible: false,
         brought_forward_loss_npr: '0',
         other_disallowed_expenses_npr: '0',
@@ -1264,11 +1265,15 @@ export function IrdFilingPage() {
                                     <input
                                         type="number"
                                         step="0.01"
-                                        placeholder="50"
+                                        placeholder="0"
                                         value={d03Form.it_export_concession_percent}
                                         onChange={(e) => setD03Form({ ...d03Form, it_export_concession_percent: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
+                                    <p className="text-[11px] muted mt-1">
+                                        Only if you export IT services: enter{' '}
+                                        {Number(d03.tax_calculation.it_export_concession_allowed_percent)}% for this year. Otherwise 0.
+                                    </p>
                                 </div>
                                 <div>
                                     <label className="field-label">Brought-Forward Loss (Sec 20)</label>

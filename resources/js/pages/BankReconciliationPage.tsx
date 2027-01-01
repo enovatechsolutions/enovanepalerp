@@ -219,6 +219,7 @@ export function BankReconciliationPage() {
     const unmatchSingleLine = async (stmtLineId: number) => {
         if (!selectedDetail) return;
         setError(null);
+        setNotice(null);
         try {
             await apiRequest(`/bank-statement-lines/${stmtLineId}/unmatch`, { method: 'POST' });
             loadDetail(selectedDetail.statement.id);
@@ -801,7 +802,7 @@ export function BankReconciliationPage() {
                                                                 onClick={() => unmatchSingleLine(line.id)}
                                                                 className="btn btn--sm btn--ghost"
                                                             >
-                                                                Unmatch
+                                                                {line.match_status === 'adjusted' ? 'Undo JE' : 'Unmatch'}
                                                             </button>
                                                         )}
                                                     </>

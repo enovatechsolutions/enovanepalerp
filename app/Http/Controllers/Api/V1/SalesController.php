@@ -10,6 +10,7 @@ use App\Models\SalesInvoice;
 use App\Services\SalesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use LogicException;
 
@@ -121,10 +122,11 @@ class SalesController extends Controller
         }
 
         try {
-            $invoice = $this->salesService->createInvoice($validated);
-            if (! empty($validated['post_immediately'])) {
-                $invoice = $this->salesService->postInvoice($invoice);
-            }
+            $invoice = DB::transaction(function () use ($validated) {
+                $invoice = $this->salesService->createInvoice($validated);
+
+                return empty($validated['post_immediately']) ? $invoice : $this->salesService->postInvoice($invoice);
+            });
 
             return response()->json(['data' => $invoice], 201);
         } catch (InvalidArgumentException|LogicException $e) {

@@ -46,7 +46,7 @@ class CorporateTaxComputationService
         $to = $fy->end_date->toDateString();
 
         $corpRate = (string) ($overrides['corporate_tax_rate_percent'] ?? $saved?->corporate_tax_rate_percent ?? '25.0000');
-        $itConcession = (string) ($overrides['it_export_concession_percent'] ?? $saved?->it_export_concession_percent ?? IncomeTaxRules::itExportConcessionPercent($fy->start_bs_year));
+        $itConcession = (string) ($overrides['it_export_concession_percent'] ?? $saved?->it_export_concession_percent ?? '0');
         $acceleratedDep = (bool) ($overrides['accelerated_depreciation_eligible'] ?? $saved?->accelerated_depreciation_eligible ?? false);
         $broughtForwardLoss = Money::round((string) ($overrides['brought_forward_loss_npr'] ?? $saved?->brought_forward_loss_npr ?? '0'), 2);
         $otherDisallowed = Money::round((string) ($overrides['other_disallowed_expenses_npr'] ?? $saved?->other_disallowed_expenses_npr ?? '0'), 2);
@@ -54,7 +54,7 @@ class CorporateTaxComputationService
 
         // 1. Accounting P&L (excluding any posted Income Tax Expense 5300 to obtain Profit Before Tax)
         $pnl = $this->reportService->profitAndLoss($from, $to);
-        $glTaxExpense5300 = $this->glNetExpenseForCode('5300', $from, $to);
+        $glTaxExpense5300 = $this->glNetForCode('5300', $from, $to);
         $glAccDep5200 = $this->glNetExpenseForCode('5200', $from, $to);
         $glRepairs5210 = $this->glNetExpenseForCode('5210', $from, $to);
         $glDonations5230 = $this->glNetExpenseForCode('5230', $from, $to);
@@ -300,6 +300,7 @@ class CorporateTaxComputationService
                 'net_taxable_income_npr' => $netTaxableIncome,
                 'corporate_tax_rate_percent' => Money::round($corpRate, 2),
                 'it_export_concession_percent' => Money::round($itConcession, 2),
+                'it_export_concession_allowed_percent' => Money::round(IncomeTaxRules::itExportConcessionPercent($fy->start_bs_year), 2),
                 'effective_export_tax_rate_percent' => Money::round($effectiveExportRate, 2),
                 'domestic_taxable_income_npr' => $domesticTaxableIncome,
                 'export_taxable_income_npr' => $exportTaxableIncome,
@@ -340,8 +341,14 @@ class CorporateTaxComputationService
         return DB::transaction(function () use ($fiscalYearId, $data, $finalize, $postProvisionJe, $provisionDate) {
             $fy = FiscalYear::findOrFail($fiscalYearId);
             $existing = CorporateTaxComputation::lockForUpdate()->where('fiscal_year_id', $fy->id)->first();
+            if ($existing?->provisionJournalEntry?->status === JournalEntry::STATUS_REVERSED) {
+                $existing->reopen();
+            }
             if ($existing && $existing->status === CorporateTaxComputation::STATUS_FINALIZED && $finalize) {
                 throw new LogicException("D-03 Tax Computation for FY {$fy->code} is already finalized.");
+            }
+            if ($existing?->provision_journal_entry_id) {
+                throw new LogicException("The tax of these figures is posted as {$existing->provisionJournalEntry->entry_number}. Reverse that entry on the Journals page before changing them.");
             }
 
             $snapshot = $this->compute($fy->id, $data);
@@ -350,7 +357,7 @@ class CorporateTaxComputationService
                 ['fiscal_year_id' => $fy->id],
                 [
                     'corporate_tax_rate_percent' => $data['corporate_tax_rate_percent'] ?? '25.0000',
-                    'it_export_concession_percent' => $data['it_export_concession_percent'] ?? IncomeTaxRules::itExportConcessionPercent($fy->start_bs_year),
+                    'it_export_concession_percent' => $data['it_export_concession_percent'] ?? '0',
                     'accelerated_depreciation_eligible' => (bool) ($data['accelerated_depreciation_eligible'] ?? false),
                     'brought_forward_loss_npr' => $data['brought_forward_loss_npr'] ?? '0',
                     'other_disallowed_expenses_npr' => $data['other_disallowed_expenses_npr'] ?? '0',
@@ -412,6 +419,16 @@ class CorporateTaxComputationService
 
     private function glNetExpenseForCode(string $accountCode, string $from, string $to): string
     {
+        $net = $this->glNetForCode($accountCode, $from, $to);
+
+        return Money::gt($net, '0') ? $net : '0.00';
+    }
+
+    /**
+     * Debit less credit. Negative when an expense of an earlier year was reversed in this one.
+     */
+    private function glNetForCode(string $accountCode, string $from, string $to): string
+    {
         $accountId = Account::where('code', $accountCode)->value('id');
         if (! $accountId) {
             return '0.00';
@@ -425,12 +442,10 @@ class CorporateTaxComputationService
             ->selectRaw('COALESCE(SUM(debit_npr), 0) as debits, COALESCE(SUM(credit_npr), 0) as credits')
             ->first();
 
-        $net = Money::sub(
+        return Money::sub(
             Money::round((string) ($row->debits ?? '0'), 2),
             Money::round((string) ($row->credits ?? '0'), 2),
             2
         );
-
-        return Money::gt($net, '0') ? $net : '0.00';
     }
 }

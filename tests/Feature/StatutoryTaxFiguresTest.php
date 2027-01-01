@@ -68,23 +68,31 @@ class StatutoryTaxFiguresTest extends TestCase
     }
 
     #[DataProvider('itExportConcessionsByFiscalYear')]
-    public function test_d03_it_export_concession_defaults_to_the_rate_of_the_fiscal_year(int $startBsYear, string $expectedPercent): void
+    public function test_d03_gives_the_it_export_concession_only_to_a_company_that_claims_it(int $startBsYear, string $saleDate, string $allowedPercent, string $taxWhenClaimed): void
     {
-        $this->assertSame($expectedPercent, $this->computeD03($startBsYear)['tax_calculation']['it_export_concession_percent']);
-        $this->assertSame(
-            '20.00',
-            $this->computeD03($startBsYear, ['it_export_concession_percent' => '20'])['tax_calculation']['it_export_concession_percent'],
-        );
+        $this->postInvoice($this->createClient('CL-EXP'), $saleDate, 'export_zero_rated', 1000000);
+
+        $unclaimed = $this->computeD03($startBsYear)['tax_calculation'];
+        $this->assertSame(['0.00', '250000.00'], [$unclaimed['it_export_concession_percent'], $unclaimed['total_tax_liability_npr']]);
+        $this->assertSame($allowedPercent, $unclaimed['it_export_concession_allowed_percent']);
+
+        $this->api('POST', '/tax-computation', [
+            'fiscal_year_id' => FiscalYear::where('start_bs_year', $startBsYear)->firstOrFail()->id,
+            'corporate_tax_rate_percent' => 25,
+            'it_export_concession_percent' => $allowedPercent,
+        ])->assertOk();
+        $claimed = $this->computeD03($startBsYear)['tax_calculation'];
+        $this->assertSame([$allowedPercent, $taxWhenClaimed], [$claimed['it_export_concession_percent'], $claimed['total_tax_liability_npr']]);
     }
 
     /**
-     * @return array<string, array{int, string}>
+     * @return array<string, array{int, string, string, string}>
      */
     public static function itExportConcessionsByFiscalYear(): array
     {
         return [
-            'FY 2082/83' => [2082, '75.00'],
-            'FY 2083/84' => [2083, '50.00'],
+            'FY 2082/83' => [2082, self::DATE_IN_FY_2082, '75.00', '62500.00'],
+            'FY 2083/84' => [2083, self::DATE_IN_FY_2083, '50.00', '125000.00'],
         ];
     }
 
@@ -540,7 +548,7 @@ class StatutoryTaxFiguresTest extends TestCase
             ],
         ])->assertCreated();
 
-        $this->api('GET', "/journal-entries/{$entry->json('data.id')}")->assertJsonPath('data.belongs_to_payroll', false);
+        $this->api('GET', "/journal-entries/{$entry->json('data.id')}")->assertJsonPath('data.corrected_elsewhere', null);
         $this->reverseJournalEntry($entry->json('data.id'))->assertCreated();
     }
 
@@ -953,9 +961,9 @@ class StatutoryTaxFiguresTest extends TestCase
 
         $this->assertStringContainsString($entry->entry_number, $response->json('message'));
         $this->assertSame(JournalEntry::STATUS_POSTED, $entry->fresh()->status);
-        $this->api('GET', "/journal-entries/{$entry->id}")->assertJsonPath('data.belongs_to_payroll', true);
-        $this->assertTrue(
-            collect($this->api('GET', '/journal-entries')->json('data'))->firstWhere('id', $entry->id)['belongs_to_payroll']
+        $this->assertNotNull($this->api('GET', "/journal-entries/{$entry->id}")->json('data.corrected_elsewhere'));
+        $this->assertNotNull(
+            collect($this->api('GET', '/journal-entries')->json('data'))->firstWhere('id', $entry->id)['corrected_elsewhere']
         );
     }
 

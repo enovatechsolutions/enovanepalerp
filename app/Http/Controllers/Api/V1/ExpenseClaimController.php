@@ -10,6 +10,7 @@ use App\Services\ExpenseClaimService;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use LogicException;
 
@@ -121,10 +122,11 @@ class ExpenseClaimController extends Controller
         }
 
         try {
-            $claim = $this->expenseClaimService->createClaim($validated);
-            if (! empty($validated['approve_immediately'])) {
-                $claim = $this->expenseClaimService->approveClaim($claim);
-            }
+            $claim = DB::transaction(function () use ($validated) {
+                $claim = $this->expenseClaimService->createClaim($validated);
+
+                return empty($validated['approve_immediately']) ? $claim : $this->expenseClaimService->approveClaim($claim);
+            });
 
             return response()->json(['data' => $claim], 201);
         } catch (InvalidArgumentException|LogicException $e) {

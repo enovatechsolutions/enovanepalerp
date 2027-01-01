@@ -8,6 +8,7 @@ use App\Models\PurchaseInvoice;
 use App\Services\PurchaseService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use LogicException;
 
@@ -63,10 +64,11 @@ class PurchaseController extends Controller
         }
 
         try {
-            $bill = $this->purchaseService->createPurchase($validated);
-            if (! empty($validated['post_immediately'])) {
-                $bill = $this->purchaseService->postPurchase($bill);
-            }
+            $bill = DB::transaction(function () use ($validated) {
+                $bill = $this->purchaseService->createPurchase($validated);
+
+                return empty($validated['post_immediately']) ? $bill : $this->purchaseService->postPurchase($bill);
+            });
 
             return response()->json(['data' => $bill], 201);
         } catch (InvalidArgumentException|LogicException $e) {

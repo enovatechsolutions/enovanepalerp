@@ -42,15 +42,20 @@ export function FinancialReportsPage() {
         closing_cash_npr: string;
     } | null>(null);
 
-    const load = () => {
-        apiRequest<{ data: typeof tb }>(`/reports/trial-balance?from_date=${fromDate}&to_date=${toDate}`).then((r) => setTb(r.data));
-        apiRequest<{ data: typeof pl }>(`/reports/profit-and-loss?from_date=${fromDate}&to_date=${toDate}`).then((r) => setPl(r.data));
-        apiRequest<{ data: typeof bs }>(`/reports/balance-sheet?as_of_date=${toDate}`).then((r) => setBs(r.data));
-        apiRequest<{ data: typeof cf }>(`/reports/cash-flow?from_date=${fromDate}&to_date=${toDate}`).then((r) => setCf(r.data));
-    };
-
     useEffect(() => {
-        load();
+        let isCurrent = true;
+        const show = <T,>(path: string, setReport: (report: T) => void) =>
+            apiRequest<{ data: T }>(path).then((r) => {
+                if (isCurrent) setReport(r.data);
+            });
+
+        show(`/reports/trial-balance?from_date=${fromDate}&to_date=${toDate}`, setTb);
+        show(`/reports/profit-and-loss?from_date=${fromDate}&to_date=${toDate}`, setPl);
+        show(`/reports/balance-sheet?as_of_date=${toDate}`, setBs);
+        show(`/reports/cash-flow?from_date=${fromDate}&to_date=${toDate}`, setCf);
+        return () => {
+            isCurrent = false;
+        };
     }, [fromDate, toDate]);
 
     return (

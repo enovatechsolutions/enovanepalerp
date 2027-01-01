@@ -285,7 +285,7 @@ interface JournalEntry {
     attachments?: AttachmentRecord[];
     source_summary?: SourceSummary;
     source_detail?: SourceDetail | null;
-    belongs_to_payroll?: boolean;
+    corrected_elsewhere?: string | null;
 }
 
 interface LedgerRow {
@@ -341,6 +341,7 @@ export function JournalsPage() {
     const [error, setError] = useState<string | null>(null);
 
     const [searchQuery, setSearchQuery] = useState('');
+    const [loadCount, setLoadCount] = useState(0);
     const [categoryFilter, setCategoryFilter] = useState<'all' | JournalCategory>('all');
     const [composerOpen, setComposerOpen] = useState(false);
 
@@ -364,7 +365,10 @@ export function JournalsPage() {
     );
 
     const load = () => {
-        apiRequest<{ data: JournalEntry[] }>('/journal-entries').then((r) => setEntries(r.data));
+        apiRequest<{ data: JournalEntry[] }>('/journal-entries').then((r) => {
+            setEntries(r.data);
+            setLoadCount((count) => count + 1);
+        });
         apiRequest<{ data: Account[] }>('/accounts').then((r) => {
             const postable = r.data.filter((a) => a.sub_type !== 'header');
             setAccounts(postable);
@@ -385,6 +389,23 @@ export function JournalsPage() {
     useEffect(() => {
         load();
     }, []);
+
+    useEffect(() => {
+        const search = searchQuery.trim();
+        if (!search) return;
+        const timer = setTimeout(() => {
+            apiRequest<{ data: JournalEntry[] }>(`/journal-entries?search=${encodeURIComponent(search)}`)
+                .then((r) =>
+                    setEntries((loaded) => {
+                        const loadedIds = new Set(loaded.map((e) => e.id));
+                        const older = r.data.filter((e) => !loadedIds.has(e.id));
+                        return [...loaded, ...older].sort((a, b) => b.entry_date.localeCompare(a.entry_date) || b.id - a.id);
+                    })
+                )
+                .catch(() => {});
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchQuery, loadCount]);
 
     useEffect(() => {
         if (tab === 'ledger' && ledgerAccountId) {
@@ -410,12 +431,14 @@ export function JournalsPage() {
     }, [selectedEntry]);
 
     const openDrawer = (entry: JournalEntry) => {
+        setError(null);
         setSelectedEntry(entry);
         setDetailEntry(entry);
         loadDetail(entry.id);
     };
 
     const switchDrawerEntry = (id: number) => {
+        setError(null);
         const existing = entries.find((e) => e.id === id);
         if (existing) {
             setSelectedEntry(existing);
@@ -425,6 +448,7 @@ export function JournalsPage() {
     };
 
     const closeDrawer = () => {
+        setError(null);
         animateDrawerClose(drawerRef.current, scrimRef.current, () => {
             setSelectedEntry(null);
             setDetailEntry(null);
@@ -526,7 +550,7 @@ export function JournalsPage() {
                 }
             }
             if (searchQuery.trim()) {
-                const q = searchQuery.toLowerCase();
+                const q = searchQuery.trim().toLowerCase();
                 const s = entry.source_summary;
                 const haystack = [
                     entry.entry_number,
@@ -1549,6 +1573,7 @@ export function JournalsPage() {
                             className="px-6 py-4 border-t flex flex-wrap items-center justify-end gap-2"
                             style={{ borderColor: 'var(--line)' }}
                         >
+                            {error && <div className="alert alert--bad w-full">{error}</div>}
                             {activeDetail.status === 'draft' && canPost && (
                                 <button
                                     type="button"
@@ -1558,12 +1583,12 @@ export function JournalsPage() {
                                     Post Entry
                                 </button>
                             )}
-                            {activeDetail.status === 'posted' && canReverse && activeDetail.belongs_to_payroll && (
+                            {activeDetail.status === 'posted' && canReverse && activeDetail.corrected_elsewhere && (
                                 <span className="mr-auto text-[12.5px]" style={{ color: 'var(--muted)' }}>
-                                    Payroll entries cannot be reversed here. Use the Payroll page.
+                                    {activeDetail.corrected_elsewhere}
                                 </span>
                             )}
-                            {activeDetail.status === 'posted' && canReverse && !activeDetail.belongs_to_payroll && (
+                            {activeDetail.status === 'posted' && canReverse && !activeDetail.corrected_elsewhere && (
                                 <button
                                     type="button"
                                     onClick={() => reverseEntry(activeDetail.id)}

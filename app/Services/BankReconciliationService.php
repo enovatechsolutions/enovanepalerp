@@ -9,6 +9,7 @@ use App\Models\BankStatementLine;
 use App\Models\FiscalPeriod;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Models\Payment;
 use App\Support\BikramSambatCalendar;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -22,6 +23,7 @@ class BankReconciliationService
 {
     public function __construct(
         private readonly JournalPostingService $journalService,
+        private readonly JournalReversalService $reversalService,
         private readonly AuditLogger $auditLogger,
     ) {}
 
@@ -118,7 +120,9 @@ class BankReconciliationService
                 throw new LogicException('Cannot auto-match an already reconciled statement.');
             }
 
-            $unmatchedBookLines = $this->unmatchedBookLines($locked->bankAccount, $locked->to_date->toDateString());
+            $bouncedChequeIds = $this->bouncedChequeIds();
+            $unmatchedBookLines = $this->unmatchedBookLines($locked->bankAccount, $locked->to_date->toDateString())
+                ->filter(fn (JournalEntryLine $glLine) => $this->canBeOnBankStatement($glLine->journalEntry, $bouncedChequeIds));
             $usedBookIds = [];
             $matchedCount = 0;
 
@@ -186,6 +190,9 @@ class BankReconciliationService
             if ($statement->status === BankStatement::STATUS_RECONCILED) {
                 throw new LogicException('Cannot modify lines on a reconciled bank statement.');
             }
+            if ($lockedLine->match_status === BankStatementLine::STATUS_ADJUSTED) {
+                throw new LogicException('This bank statement line has its own adjusting entry. Undo that entry first.');
+            }
 
             $glLine = JournalEntryLine::with('journalEntry')->findOrFail($journalEntryLineId);
             if ($glLine->account_id !== $statement->bankAccount->coa_account_id) {
@@ -226,21 +233,85 @@ class BankReconciliationService
         });
     }
 
+    /**
+     * An adjustment exists only to explain its line, so its entry is taken back with the match.
+     */
     public function unmatchLine(BankStatementLine $line): BankStatementLine
     {
-        $lockedLine = BankStatementLine::with('bankStatement')->findOrFail($line->id);
-        if ($lockedLine->bankStatement->status === BankStatement::STATUS_RECONCILED) {
-            throw new LogicException('Cannot unmatch lines on a reconciled bank statement.');
+        return DB::transaction(function () use ($line) {
+            $lockedLine = BankStatementLine::with(['bankStatement', 'matchedJournalLine.journalEntry'])->lockForUpdate()->findOrFail($line->id);
+            if ($lockedLine->bankStatement->status === BankStatement::STATUS_RECONCILED) {
+                throw new LogicException('Cannot unmatch lines on a reconciled bank statement.');
+            }
+
+            $wasAdjusted = $lockedLine->match_status === BankStatementLine::STATUS_ADJUSTED;
+            $entry = $lockedLine->matchedJournalLine?->journalEntry;
+
+            $lockedLine->update([
+                'match_status' => BankStatementLine::STATUS_UNMATCHED,
+                'matched_journal_line_id' => null,
+                'matched_at' => null,
+                'matched_by' => null,
+            ]);
+
+            if ($wasAdjusted && $entry?->status === JournalEntry::STATUS_POSTED) {
+                $this->reversalService->reverse($entry, $entry->entry_date->toDateString(), 'Bank adjustment undone');
+            }
+
+            return $lockedLine->fresh();
+        });
+    }
+
+    /**
+     * @return Collection<int, int>
+     */
+    private function bouncedChequeIds(): Collection
+    {
+        return Payment::where('cheque_status', Payment::CHEQUE_BOUNCED)->pluck('id');
+    }
+
+    /**
+     * An entry and its reversal cancel out, so neither is a deposit in transit nor an unpresented cheque.
+     *
+     * @param  Collection<int, JournalEntryLine>  $bookLines
+     * @return Collection<int, JournalEntryLine>
+     */
+    private function withoutUndoneEntries(Collection $bookLines): Collection
+    {
+        $bouncedChequeIds = $this->bouncedChequeIds();
+        $remaining = $bookLines->groupBy('journal_entry_id');
+
+        // Latest first: when a reversal is itself reversed, those two cancel out and the first entry counts again.
+        foreach ($remaining->keys()->sortDesc() as $entryId) {
+            $reversal = $remaining->get($entryId)?->first()->journalEntry;
+            $reversedLines = $reversal?->reverses_entry_id ? $remaining->get($reversal->reverses_entry_id) : null;
+            if ($reversedLines === null || $this->canBeOnBankStatement($reversal, $bouncedChequeIds)) {
+                continue;
+            }
+
+            $pair = $remaining->get($entryId)->concat($reversedLines);
+            if (Money::eq(Money::sum($pair->pluck('debit_npr')), Money::sum($pair->pluck('credit_npr')))) {
+                $remaining->forget([$entryId, $reversal->reverses_entry_id]);
+            }
         }
 
-        $lockedLine->update([
-            'match_status' => BankStatementLine::STATUS_UNMATCHED,
-            'matched_journal_line_id' => null,
-            'matched_at' => null,
-            'matched_by' => null,
-        ]);
+        return $bookLines->whereIn('journal_entry_id', $remaining->keys());
+    }
 
-        return $lockedLine->fresh();
+    /**
+     * Money of a reversed entry never moved, except for a bounced cheque: the bank shows the payment and its return.
+     *
+     * @param  Collection<int, int>  $bouncedChequeIds
+     */
+    private function canBeOnBankStatement(JournalEntry $entry, Collection $bouncedChequeIds): bool
+    {
+        return ($entry->reverses_entry_id === null && ! $this->isUndone($entry))
+            || ($entry->source_type === Payment::class && $bouncedChequeIds->contains($entry->source_id));
+    }
+
+    private function isUndone(JournalEntry $entry): bool
+    {
+        return $entry->reversedByEntry !== null && ! $this->isUndone($entry->reversedByEntry);
     }
 
     /**
@@ -369,7 +440,7 @@ class BankReconciliationService
             }
         }
 
-        $unmatchedBook = $this->unmatchedBookLines($statement->bankAccount, $toDate);
+        $unmatchedBook = $this->withoutUndoneEntries($this->unmatchedBookLines($statement->bankAccount, $toDate));
         $depositsInTransit = '0.00';
         $unpresentedCheques = '0.00';
         $depositsList = [];
@@ -478,7 +549,7 @@ class BankReconciliationService
             ->pluck('matched_journal_line_id')
             ->all();
 
-        return JournalEntryLine::with('journalEntry')
+        return JournalEntryLine::with('journalEntry.reversedByEntry')
             ->where('account_id', $bank->coa_account_id)
             ->when(! empty($matchedIds), fn ($q) => $q->whereNotIn('id', $matchedIds))
             ->whereHas('journalEntry', function ($q) use ($toDate) {

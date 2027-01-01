@@ -3,9 +3,15 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\ExpenseClaimSettlement;
 use App\Models\JournalEntry;
 use App\Models\JournalEntryLine;
+use App\Models\Payment;
+use App\Models\PaymentAllocation;
+use App\Models\PurchaseInvoice;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 class FinancialReportService
 {
@@ -174,6 +180,8 @@ class FinancialReportService
                 'journal_entries.entry_number',
                 'journal_entries.entry_date',
                 'journal_entries.description',
+                'journal_entries.source_type',
+                'journal_entries.source_id',
             ])
             ->orderBy('journal_entries.entry_date')
             ->orderBy('journal_entry_lines.id')
@@ -188,48 +196,137 @@ class FinancialReportService
             ->get(['journal_entry_lines.journal_entry_id', 'accounts.type', 'accounts.sub_type'])
             ->groupBy('journal_entry_id');
 
-        $operating = '0.00';
-        $investing = '0.00';
-        $financing = '0.00';
+        $paidDocuments = [
+            Payment::class => $this->assetPartOfBillPayments($lines->where('source_type', Payment::class)->pluck('source_id')->unique()),
+            ExpenseClaimSettlement::class => $this->assetPartOfClaimSettlements($lines->where('source_type', ExpenseClaimSettlement::class)->pluck('source_id')->unique()),
+        ];
+
+        $totals = ['operating' => '0.00', 'investing' => '0.00', 'financing' => '0.00'];
         $items = [];
 
         foreach ($lines as $line) {
             $netCash = Money::sub($line->debit_npr, $line->credit_npr, 2);
-            $counterpartTypes = $counterparts->get($line->journal_entry_id)?->pluck('sub_type', 'type')->all() ?? [];
+            $counterpartAccounts = $counterparts->get($line->journal_entry_id);
 
-            $category = 'operating';
-            if (in_array('fixed_asset', $counterpartTypes, true)) {
-                $category = 'investing';
-                $investing = Money::add($investing, $netCash, 2);
-            } elseif (array_key_exists(Account::TYPE_EQUITY, $counterpartTypes)) {
-                $category = 'financing';
-                $financing = Money::add($financing, $netCash, 2);
+            if ($counterpartAccounts?->contains('sub_type', 'fixed_asset')) {
+                $parts = ['investing' => $netCash];
+            } elseif ($counterpartAccounts?->contains('type', Account::TYPE_EQUITY)) {
+                $parts = ['financing' => $netCash];
             } else {
-                $operating = Money::add($operating, $netCash, 2);
+                $paid = ($paidDocuments[$line->source_type] ?? null)?->get($line->source_id);
+                $paidForAssets = $paid
+                    ? Money::round(Money::div(Money::mul($netCash, $paid['assets'], 8), $paid['total'], 8), 2)
+                    : '0.00';
+                $parts = ['investing' => $paidForAssets, 'operating' => Money::sub($netCash, $paidForAssets, 2)];
             }
 
-            $items[] = [
-                'entry_date' => $line->entry_date,
-                'entry_number' => $line->entry_number,
-                'description' => $line->description,
-                'category' => $category,
-                'net_cash_npr' => $netCash,
-            ];
+            foreach ($parts as $category => $amount) {
+                if (Money::isZero($amount)) {
+                    continue;
+                }
+                $totals[$category] = Money::add($totals[$category], $amount, 2);
+                $items[] = [
+                    'entry_date' => $line->entry_date,
+                    'entry_number' => $line->entry_number,
+                    'description' => $line->description,
+                    'category' => $category,
+                    'net_cash_npr' => $amount,
+                ];
+            }
         }
 
-        $netChange = Money::sum([$operating, $investing, $financing], 2);
+        $netChange = Money::sum($totals, 2);
         $closing = Money::add($opening, $netChange, 2);
 
         return [
             'from_date' => $fromDate,
             'to_date' => $toDate,
             'opening_cash_npr' => $opening,
-            'operating_cash_flow_npr' => $operating,
-            'investing_cash_flow_npr' => $investing,
-            'financing_cash_flow_npr' => $financing,
+            'operating_cash_flow_npr' => $totals['operating'],
+            'investing_cash_flow_npr' => $totals['investing'],
+            'financing_cash_flow_npr' => $totals['financing'],
             'net_cash_change_npr' => $netChange,
             'closing_cash_npr' => $closing,
             'movements' => $items,
+        ];
+    }
+
+    /**
+     * What each vendor payment paid for fixed assets. The payment entry itself only shows the vendor's balance.
+     *
+     * @param  Collection<int, int>  $paymentIds
+     * @return Collection<int, array{assets: string, total: string}> by payment id, in the currency of the payment
+     */
+    private function assetPartOfBillPayments(Collection $paymentIds): Collection
+    {
+        return PaymentAllocation::with(['payment', 'allocatable.items.expenseAccount', 'allocatable.debitNotes.items.expenseAccount'])
+            ->whereIntegerInRaw('payment_id', $paymentIds)
+            ->where('allocatable_type', PurchaseInvoice::class)
+            ->get()
+            ->groupBy('payment_id')
+            ->map(function (Collection $allocations): array {
+                $paidForAssets = '0';
+                foreach ($allocations as $allocation) {
+                    $owed = $this->assetPartOfBill($allocation->allocatable, $allocation->payment);
+                    $paidForAssets = Money::add(
+                        $paidForAssets,
+                        Money::div(Money::mul($allocation->cash_allocated_amount, $owed['assets'], 8), $owed['total'], 8),
+                        8,
+                    );
+                }
+
+                return ['assets' => $paidForAssets, 'total' => Money::sum($allocations->pluck('cash_allocated_amount'))];
+            });
+    }
+
+    /**
+     * What a payment was for: the bill without what was returned to the vendor before the payment was posted.
+     *
+     * @return array{assets: string, total: string}
+     */
+    private function assetPartOfBill(PurchaseInvoice $bill, Payment $payment): array
+    {
+        $bought = $this->assetPartOfItems($bill->items, 'line_total');
+        $returned = $this->assetPartOfItems(
+            $bill->debitNotes->where('journal_entry_id', '<', $payment->journal_entry_id)->flatMap->items,
+            'line_total',
+        );
+        $assets = Money::sub($bought['assets'], $returned['assets']);
+        $total = Money::sub($bought['total'], $returned['total']);
+
+        // A return can be booked on another account than the purchase, so the asset part alone could leave its bounds.
+        return [
+            'assets' => match (true) {
+                Money::gt('0', $assets) => '0',
+                Money::gt($assets, $total) => $total,
+                default => $assets,
+            },
+            'total' => $total,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, int>  $settlementIds
+     * @return Collection<int, array{assets: string, total: string}> by settlement id
+     */
+    private function assetPartOfClaimSettlements(Collection $settlementIds): Collection
+    {
+        return ExpenseClaimSettlement::with('expenseClaim.items.expenseAccount')
+            ->whereIntegerInRaw('id', $settlementIds)
+            ->get()
+            ->keyBy('id')
+            ->map(fn (ExpenseClaimSettlement $settlement): array => $this->assetPartOfItems($settlement->expenseClaim->items, 'net_reimbursable_npr'));
+    }
+
+    /**
+     * @param  Collection<int, Model>  $items
+     * @return array{assets: string, total: string}
+     */
+    private function assetPartOfItems(Collection $items, string $amount): array
+    {
+        return [
+            'assets' => Money::sum($items->where('expenseAccount.sub_type', 'fixed_asset')->pluck($amount)),
+            'total' => Money::sum($items->pluck($amount)),
         ];
     }
 

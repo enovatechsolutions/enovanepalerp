@@ -97,10 +97,16 @@ interface TdsRow {
     tds_category?: { code: string; name: string; section_ref: string } | null;
 }
 
+/** A payment cannot be taken back before its own date. Both dates are YYYY-MM-DD. */
+function laterDate(a: string, b: string): string {
+    return a > b ? a : b;
+}
+
 export function PaymentsPage() {
     const { company, hasPermission } = useAuth();
     const canPost = hasPermission('payments.post');
-    const canReverse = hasPermission('payments.reverse') || canPost;
+    const canReverse = hasPermission('payments.reverse');
+    const canBounce = canReverse || canPost;
     const canManageTds = hasPermission('tds.manage');
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -138,6 +144,11 @@ export function PaymentsPage() {
 
     // Clear-cheque modal state
     const [clearingCheque, setClearingCheque] = useState<PaymentRow | null>(null);
+    const [reversingPayment, setReversingPayment] = useState<PaymentRow | null>(null);
+    const [reversalDate, setReversalDate] = useState(todayIso);
+    const [reversalReason, setReversalReason] = useState('');
+    const [reverseBusy, setReverseBusy] = useState(false);
+
     const [clearModalDate, setClearModalDate] = useState(todayIso);
     const [clearModalBankId, setClearModalBankId] = useState('');
     const [clearModalFxRate, setClearModalFxRate] = useState<string | null>(null);
@@ -282,6 +293,38 @@ export function PaymentsPage() {
         }
     };
 
+    const openReverseModal = (row: PaymentRow) => {
+        setError(null);
+        setReversingPayment(row);
+        setReversalDate(laterDate(todayIso, row.payment_date));
+        setReversalReason('');
+    };
+
+    const closeReverseModal = () => {
+        if (reverseBusy) return;
+        setReversingPayment(null);
+        setError(null);
+    };
+
+    const submitReversal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!reversingPayment) return;
+        setReverseBusy(true);
+        setError(null);
+        try {
+            await apiRequest(`/payments/${reversingPayment.id}/reverse`, {
+                method: 'POST',
+                body: JSON.stringify({ reversal_date: reversalDate, reason: reversalReason }),
+            });
+            setReversingPayment(null);
+            load();
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : 'Failed to reverse payment');
+        } finally {
+            setReverseBusy(false);
+        }
+    };
+
     const handleBounceCheque = async (row: PaymentRow) => {
         const reason = window.prompt(
             `Reason for bouncing/dishonouring Cheque #${row.cheque_number || row.payment_number}:`,
@@ -294,7 +337,7 @@ export function PaymentsPage() {
                 method: 'POST',
                 body: JSON.stringify({
                     reason,
-                    bounce_date: todayIso,
+                    bounce_date: laterDate(todayIso, row.payment_date),
                 }),
             });
             load();
@@ -339,6 +382,17 @@ export function PaymentsPage() {
         }
     };
 
+    const undoVerification = async (row: TdsRow) => {
+        if (!window.confirm(`Set the TDS of ${row.party?.name ?? 'this client'} back to pending and remove its certificate number?`)) return;
+        setError(null);
+        try {
+            await apiRequest(`/tds-entries/${row.id}/unverify`, { method: 'POST' });
+            load();
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : 'Failed to undo the verification');
+        }
+    };
+
     const partyInvoices = invoices.filter((i) => String(i.client_id) === partyId);
     const partyBills = bills.filter((b) => String(b.vendor_id) === partyId);
     const chequePayments = payments.filter((p) => p.payment_method === 'cheque');
@@ -353,7 +407,7 @@ export function PaymentsPage() {
     }, [mode, tab]);
 
     const statusBadgeClass = (status: string) => {
-        if (status === 'posted' || status === 'cleared') return 'pill--good';
+        if (['posted', 'cleared', 'settled', 'verified'].includes(status)) return 'pill--good';
         if (status === 'pending_clearance' || status === 'pending') return 'pill--warn';
         return 'pill--bad';
     };
@@ -701,14 +755,14 @@ export function PaymentsPage() {
                                         ) : (
                                             chequePayments.map((p) => (
                                                 <tr key={p.id}>
-                                                    <td>
+                                                    <td className="m-main">
                                                         <div className="font-mono bold">{p.cheque_number || p.reference_no}</div>
                                                         <div className="text-xs muted">
                                                             {p.cheque_bank_name || p.bank_account?.account_name || '—'} ·{' '}
                                                             <span className="font-mono">{p.payment_number}</span>
                                                         </div>
                                                     </td>
-                                                    <td>
+                                                    <td className="m-sub">
                                                         <div className="bold">{p.client?.name ?? p.vendor?.name}</div>
                                                         <div className="text-xs font-mono muted">
                                                             {p.allocations
@@ -749,7 +803,7 @@ export function PaymentsPage() {
                                                             <span className="muted italic">Awaiting clearance</span>
                                                         )}
                                                     </td>
-                                                    <td className="r font-mono bold">
+                                                    <td className="r m-end font-mono bold">
                                                         {formatMoney(p.net_cash_amount, p.currency_code)}
                                                         {Number(p.tds_amount) > 0 && (
                                                             <div className="text-[11px] muted">
@@ -757,7 +811,7 @@ export function PaymentsPage() {
                                                             </div>
                                                         )}
                                                     </td>
-                                                    <td>
+                                                    <td className="m-tag">
                                                         <span className={`pill ${statusBadgeClass(p.cheque_status || p.status)}`}>
                                                             {p.cheque_status === 'pending'
                                                                 ? 'Pending Clearance'
@@ -771,26 +825,28 @@ export function PaymentsPage() {
                                                             </div>
                                                         )}
                                                     </td>
-                                                    <td className="r space-x-1 whitespace-nowrap">
-                                                        {p.cheque_status === 'pending' && canPost && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openClearModal(p)}
-                                                                className="btn btn--sm btn--primary"
-                                                            >
-                                                                <CheckCircle2 className="w-3.5 h-3.5" /> Mark Cleared
-                                                            </button>
-                                                        )}
-                                                        {p.cheque_status !== 'bounced' && canReverse && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleBounceCheque(p)}
-                                                                className="btn btn--sm btn--danger"
-                                                            >
-                                                                <Ban className="w-3.5 h-3.5" />{' '}
-                                                                {p.cheque_status === 'cleared' ? 'Bounced / Reverse' : 'Bounced'}
-                                                            </button>
-                                                        )}
+                                                    <td className="r m-act">
+                                                        <div className="flex justify-end gap-1.5">
+                                                            {p.cheque_status === 'pending' && canPost && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openClearModal(p)}
+                                                                    className="btn btn--sm btn--primary"
+                                                                >
+                                                                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark Cleared
+                                                                </button>
+                                                            )}
+                                                            {p.cheque_status !== 'bounced' && canBounce && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleBounceCheque(p)}
+                                                                    className="btn btn--sm btn--danger"
+                                                                >
+                                                                    <Ban className="w-3.5 h-3.5" />{' '}
+                                                                    {p.cheque_status === 'cleared' ? 'Bounced / Reverse' : 'Bounced'}
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             ))
@@ -814,12 +870,13 @@ export function PaymentsPage() {
                                             <th className="r hide-sm">TDS</th>
                                             <th className="r hide-sm">FX Gain/Loss (NPR)</th>
                                             <th className="hide-sm">Proof</th>
+                                            <th className="r">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {payments.length === 0 ? (
                                             <tr>
-                                                <td colSpan={9} className="text-center py-8 muted">
+                                                <td colSpan={10} className="text-center py-8 muted">
                                                     No payments recorded yet.
                                                 </td>
                                             </tr>
@@ -894,6 +951,17 @@ export function PaymentsPage() {
                                                             onUploaded={load}
                                                         />
                                                     </td>
+                                                    <td className="r m-act">
+                                                        {p.status === 'posted' && p.payment_method !== 'cheque' && canReverse && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openReverseModal(p)}
+                                                                className="btn btn--sm btn--danger"
+                                                            >
+                                                                Reverse
+                                                            </button>
+                                                        )}
+                                                    </td>
                                                 </tr>
                                             ))
                                         )}
@@ -938,7 +1006,7 @@ export function PaymentsPage() {
                                             <td className="r muted hide-sm font-mono">{formatMoney(t.taxable_base_npr)}</td>
                                             <td className="r m-end bold font-mono">{formatMoney(t.tds_amount_npr)}</td>
                                             <td className="m-tag">
-                                                <span className={`pill ${t.status === 'pending' ? 'pill--warn' : 'pill--good'}`}>
+                                                <span className={`pill ${statusBadgeClass(t.status)}`}>
                                                     {t.status}
                                                     {t.certificate_or_voucher_no ? ` (${t.certificate_or_voucher_no})` : ''}
                                                 </span>
@@ -960,6 +1028,11 @@ export function PaymentsPage() {
                                                             Verify Cert
                                                         </button>
                                                     )}
+                                                    {canManageTds && t.status === 'verified' && (
+                                                        <button type="button" onClick={() => undoVerification(t)} className="btn btn--sm">
+                                                            Undo Verification
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -969,6 +1042,54 @@ export function PaymentsPage() {
                         </table>
                     </div>
                 </section>
+            )}
+
+            {reversingPayment && (
+                <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50" onClick={closeReverseModal}>
+                    <form onSubmit={submitReversal} className="card max-w-lg w-full space-y-4" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-start justify-between border-b border-[var(--line)] pb-3">
+                            <div>
+                                <div className="eyebrow">Reverse Payment</div>
+                                <h3 className="text-base bold">{reversingPayment.payment_number}</h3>
+                                <div className="text-xs muted">
+                                    {reversingPayment.client?.name ?? reversingPayment.vendor?.name} ·{' '}
+                                    {formatMoney(reversingPayment.net_cash_amount, reversingPayment.currency_code)}
+                                </div>
+                            </div>
+                            <button type="button" onClick={closeReverseModal} className="btn btn--sm">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="space-y-3">
+                            <div>
+                                <label className="field-label">Reversal Date (BS / AD) *</label>
+                                <DualDateInput required value={reversalDate} onChange={setReversalDate} ariaLabel="Reversal date" />
+                            </div>
+                            <div>
+                                <label className="field-label">Reason *</label>
+                                <input
+                                    required
+                                    maxLength={300}
+                                    value={reversalReason}
+                                    onChange={(e) => setReversalReason(e.target.value)}
+                                    className="input w-full"
+                                />
+                            </div>
+                            <p className="text-xs muted">The invoices or bills it settled become unpaid again.</p>
+                            {error && <div className="alert alert--bad">{error}</div>}
+                        </div>
+
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={closeReverseModal} className="btn btn--sm">
+                                Cancel
+                            </button>
+                            <button type="submit" disabled={reverseBusy} className="btn btn--danger">
+                                {reverseBusy ? 'Reversing...' : 'Reverse Payment'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
             )}
 
             {clearingCheque && (

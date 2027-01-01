@@ -16,6 +16,7 @@ use App\Models\TdsEntry;
 use App\Models\Vendor;
 use App\Support\BikramSambatCalendar;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -318,27 +319,7 @@ class PaymentService
                     'cheque_bounce_reason' => $reason,
                 ]);
             } elseif ($locked->status === Payment::STATUS_POSTED) {
-                $tdsEntries = TdsEntry::where('source_type', Payment::class)
-                    ->where('source_id', $locked->id)
-                    ->lockForUpdate()
-                    ->get();
-
-                foreach ($tdsEntries as $tds) {
-                    if ($tds->status !== 'pending') {
-                        throw new LogicException('Cannot reverse cheque after its associated TDS entry was settled or verified.');
-                    }
-                    $tds->update(['status' => 'reversed']);
-                }
-
-                if ($locked->journalEntry) {
-                    $this->journalService->reverseEntry(
-                        $locked->journalEntry,
-                        $bounceDate ?? now()->toDateString(),
-                        "Cheque Bounced ({$locked->cheque_number}): {$reason}"
-                    );
-                }
-
-                $this->rollbackInvoiceOrBillAllocations($locked);
+                $this->undoPosting($locked, $bounceDate ?? max(now()->toDateString(), $locked->payment_date->toDateString()), "Cheque Bounced ({$locked->cheque_number}): {$reason}", bankShowsBoth: true);
 
                 $locked->update([
                     'cheque_status' => Payment::CHEQUE_BOUNCED,
@@ -352,6 +333,30 @@ class PaymentService
             $this->auditLogger->log('payment.cheque_bounced', $locked, null, [
                 'payment_number' => $locked->payment_number,
                 'cheque_number' => $locked->cheque_number,
+                'reason' => $reason,
+            ]);
+
+            return $locked->fresh(['client', 'vendor', 'bankAccount', 'allocations.allocatable', 'journalEntry']);
+        });
+    }
+
+    public function reversePayment(Payment $payment, string $reversalDate, string $reason): Payment
+    {
+        return DB::transaction(function () use ($payment, $reversalDate, $reason): Payment {
+            $locked = Payment::with(['allocations', 'journalEntry'])->lockForUpdate()->findOrFail($payment->id);
+
+            if ($locked->payment_method === 'cheque') {
+                throw new LogicException("Payment {$locked->payment_number} was made by cheque. Mark the cheque as bounced instead.");
+            }
+            if ($locked->status !== Payment::STATUS_POSTED) {
+                throw new LogicException("Only posted payments can be reversed (current status: {$locked->status}).");
+            }
+
+            $this->undoPosting($locked, $reversalDate, $reason);
+
+            $locked->update(['status' => Payment::STATUS_REVERSED]);
+            $this->auditLogger->log('payment.reversed', $locked, null, [
+                'payment_number' => $locked->payment_number,
                 'reason' => $reason,
             ]);
 
@@ -417,6 +422,24 @@ class PaymentService
         ]);
 
         $this->auditLogger->log('tds.receivable_verified', $tdsEntry, null, ['certificate_no' => $certificateNo]);
+
+        return $tdsEntry->fresh();
+    }
+
+    public function undoTdsVerification(TdsEntry $tdsEntry): TdsEntry
+    {
+        if ($tdsEntry->direction !== 'receivable' || $tdsEntry->status !== 'verified') {
+            throw new LogicException('Only verified receivable TDS entries can be set back to pending.');
+        }
+
+        $certificateNo = $tdsEntry->certificate_or_voucher_no;
+        $tdsEntry->update([
+            'status' => 'pending',
+            'certificate_or_voucher_no' => null,
+            'settled_at' => null,
+        ]);
+
+        $this->auditLogger->log('tds.verification_undone', $tdsEntry, ['certificate_no' => $certificateNo]);
 
         return $tdsEntry->fresh();
     }
@@ -537,6 +560,8 @@ class PaymentService
      */
     private function validateReceiptAllocations(Client $client, array $allocations, string $currency, string $fxRate): array
     {
+        $this->assertEachDocumentOnce(array_column($allocations, 'sales_invoice_id'));
+
         $totalCash = '0.00';
         $totalTds = '0.00';
         $totalArClearedNpr = '0.00';
@@ -601,6 +626,8 @@ class PaymentService
      */
     private function validateDisbursementAllocations(Vendor $vendor, array $allocations, string $currency, string $fxRate): array
     {
+        $this->assertEachDocumentOnce(array_column($allocations, 'purchase_invoice_id'));
+
         $totalCash = '0.00';
         $totalApClearedNpr = '0.00';
         $records = [];
@@ -647,6 +674,18 @@ class PaymentService
             'total_ap_cleared_npr' => $totalApClearedNpr,
             'records' => $records,
         ];
+    }
+
+    /**
+     * Every amount is compared with the balance from before the payment, so two amounts for one document could overpay it.
+     *
+     * @param  array<int, int|string>  $documentIds
+     */
+    private function assertEachDocumentOnce(array $documentIds): void
+    {
+        if (count($documentIds) !== count(array_unique(array_map(intval(...), $documentIds)))) {
+            throw new InvalidArgumentException('The same document is listed twice. Enter one amount for it.');
+        }
     }
 
     /**
@@ -906,6 +945,31 @@ class PaymentService
         }
     }
 
+    private function undoPosting(Payment $payment, string $date, string $reason, bool $bankShowsBoth = false): void
+    {
+        if (CarbonImmutable::parse($date)->lt($payment->payment_date)) {
+            throw new InvalidArgumentException("Payment {$payment->payment_number} cannot be taken back before its date, {$payment->payment_date->toDateString()}.");
+        }
+
+        $tdsEntries = TdsEntry::where('source_type', Payment::class)
+            ->where('source_id', $payment->id)
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($tdsEntries as $tds) {
+            if ($tds->status !== 'pending') {
+                throw new LogicException("The TDS certificate of payment {$payment->payment_number} is verified. Undo the verification in the TDS list first.");
+            }
+            $tds->update(['status' => 'reversed']);
+        }
+
+        if ($payment->journalEntry?->status === JournalEntry::STATUS_POSTED) {
+            $this->journalService->reverseEntry($payment->journalEntry, $date, $reason, $bankShowsBoth);
+        }
+
+        $this->rollbackInvoiceOrBillAllocations($payment);
+    }
+
     private function rollbackInvoiceOrBillAllocations(Payment $payment): void
     {
         foreach ($payment->allocations as $alloc) {
@@ -916,9 +980,9 @@ class PaymentService
                 $settled = Money::add($newPaid, $newTds, 2);
                 $effectiveTotal = Money::sub($inv->grand_total, $inv->credited_amount, 2);
 
-                $status = Money::lte($settled, '0')
-                    ? SalesInvoice::PAYMENT_UNPAID
-                    : (Money::gte($settled, $effectiveTotal) ? SalesInvoice::PAYMENT_PAID : SalesInvoice::PAYMENT_PARTIAL);
+                $status = Money::gte($settled, $effectiveTotal)
+                    ? SalesInvoice::PAYMENT_PAID
+                    : (Money::gt($settled, '0') ? SalesInvoice::PAYMENT_PARTIAL : SalesInvoice::PAYMENT_UNPAID);
 
                 $inv->update([
                     'paid_amount' => Money::normalize(Money::gt($newPaid, '0') ? $newPaid : '0', 4),
@@ -930,9 +994,9 @@ class PaymentService
                 $newPaid = Money::sub($bill->paid_amount, $alloc->cash_allocated_amount, 2);
                 $effectivePayable = Money::sub($bill->net_payable_amount, $bill->debited_amount, 2);
 
-                $status = Money::lte($newPaid, '0')
-                    ? PurchaseInvoice::PAYMENT_UNPAID
-                    : (Money::gte($newPaid, $effectivePayable) ? PurchaseInvoice::PAYMENT_PAID : PurchaseInvoice::PAYMENT_PARTIAL);
+                $status = Money::gte($newPaid, $effectivePayable)
+                    ? PurchaseInvoice::PAYMENT_PAID
+                    : (Money::gt($newPaid, '0') ? PurchaseInvoice::PAYMENT_PARTIAL : PurchaseInvoice::PAYMENT_UNPAID);
 
                 $bill->update([
                     'paid_amount' => Money::normalize(Money::gt($newPaid, '0') ? $newPaid : '0', 4),

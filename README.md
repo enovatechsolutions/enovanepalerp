@@ -21,7 +21,7 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
 
 ### 1. Double-Entry General Ledger & Fiscal Periods
 - **Chart of Accounts & Bank Accounts** (`/accounts`): System control accounts (`1200`, `1250`, `2200`, `2310`, `2320`, `2330`, etc.) alongside custom asset, liability, equity, revenue, and expense accounts.
-- **Balanced Journal Engine** (`/journals`): Draft, post, and reverse manual or module-generated journal entries (`JournalPostingService`) enforcing strict NPR debit/credit equality.
+- **Balanced Journal Engine** (`/journals`): Draft, post, and reverse journal entries (`JournalPostingService`) enforcing strict NPR debit/credit equality. Entries of invoices, bills, payments, claims, assets and payroll are corrected on their own pages (`JournalReversalService`).
 - **Fiscal Years & BS Calendar** (`/fiscal-years`): Bikram Sambat fiscal years (`2082/83`, `2083/84`) and 12 BS monthly fiscal periods (`Shrawan`–`Ashadh`) with period locking (`lock`/`unlock`) to prevent backdated postings.
 
 ### 2. Multi-Currency Invoicing & Purchases
