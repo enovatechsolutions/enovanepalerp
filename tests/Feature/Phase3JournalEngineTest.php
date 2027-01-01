@@ -3,11 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\Account;
+use App\Models\BankAccount;
+use App\Models\BankStatement;
 use App\Models\Client;
 use App\Models\FiscalPeriod;
 use App\Models\JournalEntry;
+use App\Models\PayrollRun;
 use App\Models\User;
+use App\Models\VatReturn;
+use App\Services\JournalPostingService;
 use Database\Seeders\DatabaseSeeder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use LogicException;
 use Tests\TestCase;
@@ -175,5 +181,90 @@ class Phase3JournalEngineTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.source_detail.kind', 'sales_invoice')
             ->assertJsonPath('data.source_detail.items.0.description', 'Annual Cloud Hosting Package');
+    }
+
+    public function test_payroll_journal_shows_its_payroll_number_and_period(): void
+    {
+        $period = FiscalPeriod::where('period_code', '2083-08')->firstOrFail();
+        $payrollRun = PayrollRun::create([
+            'payroll_number' => 'PAY-2083-08-001',
+            'fiscal_year_id' => $period->fiscal_year_id,
+            'fiscal_period_id' => $period->id,
+            'bs_period' => '2083-08',
+            'run_date' => '2026-11-30',
+            'bs_date' => '2083-08-14',
+        ]);
+
+        $summary = $this->sourceSummaryForJournalOf($payrollRun);
+
+        $this->assertSame('Payroll Run', $summary['source_label']);
+        $this->assertSame('PAY-2083-08-001', $summary['doc_number']);
+        $this->assertSame('Payroll Period 2083-08', $summary['items_preview']);
+    }
+
+    public function test_vat_settlement_journal_shows_its_vat_period(): void
+    {
+        $period = FiscalPeriod::where('period_code', '2083-08')->firstOrFail();
+        $vatReturn = VatReturn::create([
+            'fiscal_year_id' => $period->fiscal_year_id,
+            'fiscal_period_id' => $period->id,
+            'bs_period' => '2083-08',
+        ]);
+
+        $summary = $this->sourceSummaryForJournalOf($vatReturn);
+
+        $this->assertSame('VAT Settlement', $summary['source_label']);
+        $this->assertSame('2083-08', $summary['doc_number']);
+        $this->assertSame('VAT Period 2083-08', $summary['items_preview']);
+    }
+
+    public function test_bank_reconciliation_journal_shows_the_statement_line_reference(): void
+    {
+        $statement = BankStatement::create([
+            'statement_number' => 'BRS-2083-08-001',
+            'bank_account_id' => BankAccount::where('currency_code', 'NPR')->firstOrFail()->id,
+            'from_date' => '2026-11-17',
+            'to_date' => '2026-12-15',
+            'from_bs_date' => '2083-08-01',
+            'to_bs_date' => '2083-08-29',
+        ]);
+        $statementLine = $statement->lines()->create([
+            'line_number' => 1,
+            'transaction_date' => '2026-11-30',
+            'bs_date' => '2083-08-14',
+            'reference_no' => 'CHG-7781',
+            'description' => 'Quarterly service charge',
+        ]);
+
+        $summary = $this->sourceSummaryForJournalOf($statementLine);
+
+        $this->assertSame('Bank Reconciliation', $summary['source_label']);
+        $this->assertSame('CHG-7781', $summary['doc_number']);
+        $this->assertSame('Quarterly service charge', $summary['items_preview']);
+    }
+
+    /**
+     * Post a balanced entry for the source record and return the summary the journal list reports for it.
+     *
+     * @return array<string, mixed>
+     */
+    private function sourceSummaryForJournalOf(Model $source): array
+    {
+        $entry = app(JournalPostingService::class)->createAndPost(
+            entryDate: '2026-11-30',
+            description: 'Entry posted from a source record',
+            lines: [
+                ['account_id' => Account::where('code', '1020')->value('id'), 'debit_npr' => '1000', 'credit_npr' => '0'],
+                ['account_id' => Account::where('code', '3010')->value('id'), 'debit_npr' => '0', 'credit_npr' => '1000'],
+            ],
+            sourceType: $source::class,
+            sourceId: $source->getKey(),
+        );
+
+        return $this->actingAs(User::where('email', 'accounts@example.test')->firstOrFail(), 'sanctum')
+            ->getJson('/api/v1/journal-entries')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $entry->id)
+            ->json('data.0.source_summary');
     }
 }

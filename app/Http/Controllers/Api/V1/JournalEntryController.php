@@ -420,11 +420,11 @@ class JournalEntryController extends Controller
             return [
                 'category' => 'other',
                 'source_label' => 'Payroll Run',
-                'doc_number' => $source->run_number ?? $source->period_code ?? null,
+                'doc_number' => $source->payroll_number ?? null,
                 'party_name' => null,
                 'party_pan' => null,
                 'item_titles' => [],
-                'items_preview' => $source->month_name ?? null,
+                'items_preview' => $source->bs_period ? "Payroll Period {$source->bs_period}" : null,
             ];
         }
 
@@ -432,11 +432,11 @@ class JournalEntryController extends Controller
             return [
                 'category' => 'other',
                 'source_label' => 'VAT Settlement',
-                'doc_number' => $source->vat_period ?? null,
+                'doc_number' => $source->bs_period ?? null,
                 'party_name' => 'Inland Revenue Department',
                 'party_pan' => null,
                 'item_titles' => [],
-                'items_preview' => $source->vat_period ? "VAT Period {$source->vat_period}" : null,
+                'items_preview' => $source->bs_period ? "VAT Period {$source->bs_period}" : null,
             ];
         }
 
@@ -444,7 +444,7 @@ class JournalEntryController extends Controller
             return [
                 'category' => 'other',
                 'source_label' => 'Bank Reconciliation',
-                'doc_number' => $source->reference ?? null,
+                'doc_number' => $source->reference_no ?? null,
                 'party_name' => null,
                 'party_pan' => null,
                 'item_titles' => array_filter([$source->description ?? null]),
