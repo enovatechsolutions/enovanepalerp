@@ -80,4 +80,21 @@ class VatReportController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
+
+    public function updateReference(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'vat_period' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'ird_submission_no' => ['nullable', 'string', 'max:80'],
+            'payment_voucher_no' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        try {
+            $vatReturn = $this->vatService->updateFilingReference($validated['vat_period'], $validated);
+
+            return response()->json(['data' => $vatReturn]);
+        } catch (LogicException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
 }

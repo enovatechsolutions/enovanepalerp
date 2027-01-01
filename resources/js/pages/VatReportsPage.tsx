@@ -75,6 +75,8 @@ export function VatReportsPage() {
     } | null>(null);
     const [banks, setBanks] = useState<BankAccount[]>([]);
     const [irdSubNo, setIrdSubNo] = useState('');
+    const [editingRef, setEditingRef] = useState(false);
+    const [refForm, setRefForm] = useState({ ird_submission_no: '', payment_voucher_no: '' });
     const [settleForm, setSettleForm] = useState({
         bank_account_id: '',
         payment_date: new Date().toISOString().slice(0, 10),
@@ -115,6 +117,7 @@ export function VatReportsPage() {
     };
 
     useEffect(() => {
+        setEditingRef(false);
         loadReports();
     }, [periodCode]);
 
@@ -153,6 +156,36 @@ export function VatReportsPage() {
             loadReports();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : 'Failed to settle VAT return');
+        }
+    };
+
+    const openEditRef = () => {
+        if (!s710) return;
+        setRefForm({
+            ird_submission_no: s710.schedule_10.ird_submission_no ?? '',
+            payment_voucher_no: s710.schedule_10.payment_voucher_no ?? '',
+        });
+        setEditingRef(true);
+    };
+
+    const saveRef = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError(null);
+        setMessage(null);
+        try {
+            await apiRequest('/vat-reports/reference', {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    vat_period: periodCode,
+                    ird_submission_no: refForm.ird_submission_no.trim() || null,
+                    payment_voucher_no: refForm.payment_voucher_no.trim() || null,
+                }),
+            });
+            setEditingRef(false);
+            setMessage(`Updated IRD reference for ${periodCode}.`);
+            loadReports();
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : 'Failed to update IRD reference');
         }
     };
 
@@ -299,13 +332,16 @@ export function VatReportsPage() {
                             </div>
                         </div>
                         {canFinalize && s710.schedule_10.status !== 'finalized' && (
-                            <div className="space-y-2 pt-2 border-t border-[var(--line)]">
-                                <input
-                                    placeholder="Optional IRD VAT Submission No."
-                                    value={irdSubNo}
-                                    onChange={(e) => setIrdSubNo(e.target.value)}
-                                    className="input input--sm font-mono"
-                                />
+                            <div className="space-y-2.5 pt-2 border-t border-[var(--line)]">
+                                <div>
+                                    <label className="field-label--sub">IRD VAT Submission No. (Optional)</label>
+                                    <input
+                                        placeholder="e.g. IRD-SUB-2083-08"
+                                        value={irdSubNo}
+                                        onChange={(e) => setIrdSubNo(e.target.value)}
+                                        className="input input--sm font-mono w-full"
+                                    />
+                                </div>
                                 <button type="button" onClick={finalizeReturn} className="btn btn--primary w-full">
                                     Finalize & Lock VAT Period {periodCode}
                                 </button>
@@ -331,44 +367,98 @@ export function VatReportsPage() {
                                         onUploaded={loadReports}
                                     />
                                 </div>
-                                {s710.schedule_10.ird_submission_no && (
-                                    <div className="text-[12px] muted font-mono">
-                                        IRD Submission: {s710.schedule_10.ird_submission_no}
-                                        {s710.schedule_10.payment_voucher_no ? ` · Voucher: ${s710.schedule_10.payment_voucher_no}` : ''}
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                    <div className="muted font-mono">
+                                        {s710.schedule_10.ird_submission_no ? (
+                                            <>
+                                                IRD Submission: {s710.schedule_10.ird_submission_no}
+                                                {s710.schedule_10.payment_voucher_no ? ` · Voucher: ${s710.schedule_10.payment_voucher_no}` : ''}
+                                            </>
+                                        ) : (
+                                            'IRD Submission No. not added yet'
+                                        )}
                                     </div>
+                                    {canFinalize && !editingRef && (
+                                        <button type="button" onClick={openEditRef} className="btn btn--sm">
+                                            {s710.schedule_10.ird_submission_no ? 'Edit IRD Ref' : '+ Add IRD Submission No.'}
+                                        </button>
+                                    )}
+                                </div>
+                                {canFinalize && editingRef && (
+                                    <form onSubmit={saveRef} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--line)] items-end">
+                                        <div>
+                                            <label className="field-label--sub">IRD Submission No.</label>
+                                            <input
+                                                placeholder="e.g. IRD-SUB-2083-05"
+                                                value={refForm.ird_submission_no}
+                                                onChange={(e) => setRefForm({ ...refForm, ird_submission_no: e.target.value })}
+                                                className="input input--sm font-mono w-full"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="field-label--sub">IRD Payment Voucher No.</label>
+                                            <input
+                                                placeholder="e.g. VCH-2083-001"
+                                                value={refForm.payment_voucher_no}
+                                                onChange={(e) => setRefForm({ ...refForm, payment_voucher_no: e.target.value })}
+                                                className="input input--sm font-mono w-full"
+                                            />
+                                        </div>
+                                        <div className="flex gap-1.5">
+                                            <button type="submit" className="btn btn--sm btn--primary flex-1">
+                                                Save Ref
+                                            </button>
+                                            <button type="button" onClick={() => setEditingRef(false)} className="btn btn--sm">
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </form>
                                 )}
                                 {canFinalize && s710.schedule_10.settlement_status !== 'settled' && (
-                                    <form onSubmit={settleVat} className="space-y-2 pt-2 border-t border-[var(--line)]">
+                                    <form onSubmit={settleVat} className="space-y-2.5 pt-2 border-t border-[var(--line)]">
                                         <div className="text-[12.5px] font-semibold">Record IRD VAT Payment & Offset GL (2200 vs 1200)</div>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                            <DualDateInput
-                                                value={settleForm.payment_date}
-                                                onChange={(v) => setSettleForm({ ...settleForm, payment_date: v })}
-                                                size="sm"
-                                            />
-                                            <select
-                                                value={settleForm.bank_account_id}
-                                                onChange={(e) => setSettleForm({ ...settleForm, bank_account_id: e.target.value })}
-                                                className="select select--sm"
-                                            >
-                                                {banks.map((b) => (
-                                                    <option key={b.id} value={b.id}>
-                                                        {b.account_name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <input
-                                                placeholder="IRD Submission No."
-                                                value={settleForm.ird_submission_no}
-                                                onChange={(e) => setSettleForm({ ...settleForm, ird_submission_no: e.target.value })}
-                                                className="input input--sm font-mono"
-                                            />
-                                            <input
-                                                placeholder="IRD Payment Voucher No."
-                                                value={settleForm.payment_voucher_no}
-                                                onChange={(e) => setSettleForm({ ...settleForm, payment_voucher_no: e.target.value })}
-                                                className="input input--sm font-mono"
-                                            />
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <div>
+                                                <label className="field-label--sub">Payment Date (BS / AD)</label>
+                                                <DualDateInput
+                                                    value={settleForm.payment_date}
+                                                    onChange={(v) => setSettleForm({ ...settleForm, payment_date: v })}
+                                                    size="sm"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="field-label--sub">Bank / Cash Account</label>
+                                                <select
+                                                    value={settleForm.bank_account_id}
+                                                    onChange={(e) => setSettleForm({ ...settleForm, bank_account_id: e.target.value })}
+                                                    className="select select--sm w-full"
+                                                >
+                                                    <option value="">Select Bank / Cash</option>
+                                                    {banks.map((b) => (
+                                                        <option key={b.id} value={b.id}>
+                                                            {b.account_name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="field-label--sub">IRD Submission No.</label>
+                                                <input
+                                                    placeholder="e.g. IRD-SUB-2083-05"
+                                                    value={settleForm.ird_submission_no}
+                                                    onChange={(e) => setSettleForm({ ...settleForm, ird_submission_no: e.target.value })}
+                                                    className="input input--sm font-mono w-full"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="field-label--sub">IRD Payment Voucher No.</label>
+                                                <input
+                                                    placeholder="e.g. VCH-2083-001"
+                                                    value={settleForm.payment_voucher_no}
+                                                    onChange={(e) => setSettleForm({ ...settleForm, payment_voucher_no: e.target.value })}
+                                                    className="input input--sm font-mono w-full"
+                                                />
+                                            </div>
                                         </div>
                                         <button type="submit" className="btn btn--sm btn--primary w-full">
                                             Post VAT Settlement ({formatMoney(s710.schedule_7.net_vat_payable_npr)})

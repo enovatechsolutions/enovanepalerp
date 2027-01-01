@@ -117,6 +117,13 @@ class Phase9IrdComplianceTest extends TestCase
         ])->assertOk();
 
         $this->assertEquals('settled', $settled->json('data.settlement_status'));
+        $this->actingAs($accountant, 'sanctum')->patchJson('/api/v1/vat-reports/reference', [
+            'vat_period' => '2083-08',
+            'ird_submission_no' => 'IRD-VAT-2083-088-REV',
+            'payment_voucher_no' => 'RBB-VAT-9921-A',
+        ])->assertOk()
+            ->assertJsonPath('data.ird_submission_no', 'IRD-VAT-2083-088-REV')
+            ->assertJsonPath('data.payment_voucher_no', 'RBB-VAT-9921-A');
         $jeId = $settled->json('data.settlement_journal_entry_id');
         $je = JournalEntry::with('lines')->findOrFail($jeId);
         $this->assertEquals('13000.0000', $je->total_debit_npr);

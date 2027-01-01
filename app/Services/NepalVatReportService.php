@@ -484,6 +484,31 @@ class NepalVatReportService
     }
 
     /**
+     * Update IRD submission or payment voucher reference on a finalized/settled VAT return.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateFilingReference(string $vatPeriod, array $data): VatReturn
+    {
+        return DB::transaction(function () use ($vatPeriod, $data) {
+            $vatReturn = VatReturn::lockForUpdate()->where('bs_period', $vatPeriod)->first();
+            if (! $vatReturn) {
+                throw new LogicException("VAT return for {$vatPeriod} has not been finalized yet.");
+            }
+
+            $old = $vatReturn->only(['ird_submission_no', 'payment_voucher_no']);
+            $vatReturn->update([
+                'ird_submission_no' => $data['ird_submission_no'] ?? $vatReturn->ird_submission_no,
+                'payment_voucher_no' => $data['payment_voucher_no'] ?? $vatReturn->payment_voucher_no,
+            ]);
+
+            $this->auditLogger->log('vat_return.reference_updated', $vatReturn, $old, $vatReturn->only(['ird_submission_no', 'payment_voucher_no']));
+
+            return $vatReturn->fresh(['attachments', 'settlementJournalEntry']);
+        });
+    }
+
+    /**
      * Annual IRD Annex 13 (Anusuchi-13): Party-wise annual transaction totals by PAN.
      *
      * @return array<string, mixed>

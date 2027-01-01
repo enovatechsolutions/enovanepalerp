@@ -151,6 +151,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/vat-reports/ird-portal-summary', [VatReportController::class, 'irdPortalSummary'])->middleware('permission:vat_reports.view');
         Route::post('/vat-reports/finalize', [VatReportController::class, 'finalizeSchedule10'])->middleware('permission:vat_reports.finalize');
         Route::post('/vat-reports/settle', [VatReportController::class, 'settleSchedule10'])->middleware('permission:vat_reports.finalize');
+        Route::patch('/vat-reports/reference', [VatReportController::class, 'updateReference'])->middleware('permission:vat_reports.finalize');
 
         // Financial Statements & IRD Annual / Advance Tax Compliance
         Route::get('/reports/trial-balance', [FinancialReportController::class, 'trialBalance'])->middleware('permission:reports.view');
