@@ -20,6 +20,7 @@ use App\Support\BikramSambatCalendar;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
@@ -29,8 +30,19 @@ class DashboardController extends Controller
         private readonly PayrollReportService $payrollReportService,
     ) {}
 
-    public function summary(): JsonResponse
+    /**
+     * Every signed-in user can open the dashboard, so each figure is null unless the user
+     * holds the permission of the page that figure comes from.
+     */
+    public function summary(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $canViewReports = $user->hasPermission('reports.view');
+        $canViewSales = $user->hasPermission('sales.view');
+        $canViewPurchases = $user->hasPermission('purchases.view');
+        $canViewTds = $user->hasPermission('tds.view');
+        $canViewVat = $user->hasPermission('vat_reports.view');
+
         $company = CompanySetting::with('activeFiscalYear.periods')->first();
         $todayAd = now()->toDateString();
         $todayBs = BikramSambatCalendar::adToBs($todayAd);
@@ -40,14 +52,14 @@ class DashboardController extends Controller
         $fromDate = $fy ? $fy->start_date->toDateString() : now()->startOfYear()->toDateString();
         $toDate = $fy ? $fy->end_date->toDateString() : $todayAd;
 
-        $pl = $this->reportService->profitAndLoss($fromDate, $toDate);
-        $bs = $this->reportService->balanceSheet($todayAd);
-        $cf = $this->reportService->cashFlowStatement($fromDate, $toDate);
+        $pl = $canViewReports ? $this->reportService->profitAndLoss($fromDate, $toDate) : null;
+        $bs = $canViewReports ? $this->reportService->balanceSheet($todayAd) : null;
+        $cf = $canViewReports ? $this->reportService->cashFlowStatement($fromDate, $toDate) : null;
 
         $periodExists = FiscalPeriod::where('period_code', $currentPeriodCode)->exists();
-        $vatSummary = $periodExists ? $this->vatService->schedule7And10($currentPeriodCode) : null;
+        $vatSummary = $canViewVat && $periodExists ? $this->vatService->schedule7And10($currentPeriodCode) : null;
 
-        $openReceivables = SalesInvoice::where('status', SalesInvoice::STATUS_POSTED)
+        $openReceivables = ! $canViewSales ? null : SalesInvoice::where('status', SalesInvoice::STATUS_POSTED)
             ->where('payment_status', '!=', SalesInvoice::PAYMENT_PAID)
             ->get()
             ->reduce(function (string $carry, SalesInvoice $inv) {
@@ -64,7 +76,7 @@ class DashboardController extends Controller
                 return Money::add($carry, $remainingNpr, 2);
             }, '0.00');
 
-        $openPayables = PurchaseInvoice::where('status', PurchaseInvoice::STATUS_POSTED)
+        $openPayables = ! $canViewPurchases ? null : PurchaseInvoice::where('status', PurchaseInvoice::STATUS_POSTED)
             ->where('payment_status', '!=', PurchaseInvoice::PAYMENT_PAID)
             ->get()
             ->reduce(function (string $carry, PurchaseInvoice $bill) {
@@ -77,18 +89,18 @@ class DashboardController extends Controller
                 return Money::add($carry, $remainingNpr, 2);
             }, '0.00');
 
-        $pendingTdsPayable = Money::round(
+        $pendingTdsPayable = ! $canViewTds ? null : Money::round(
             (string) TdsEntry::where('direction', 'payable')->where('status', 'pending')->sum('tds_amount_npr'),
             2
         );
-        $pendingTdsReceivable = Money::round(
+        $pendingTdsReceivable = ! $canViewTds ? null : Money::round(
             (string) TdsEntry::where('direction', 'receivable')->where('status', 'pending')->sum('tds_amount_npr'),
             2
         );
 
         // Monthly BS Period Revenue vs Expense breakdown for active FY
-        $periodSeries = [];
-        if ($fy && $fy->periods) {
+        $periodSeries = $canViewReports ? [] : null;
+        if ($canViewReports && $fy && $fy->periods) {
             foreach ($fy->periods as $p) {
                 $pSales = Money::round(
                     (string) SalesInvoice::where('vat_period', $p->period_code)
@@ -115,21 +127,23 @@ class DashboardController extends Controller
             }
         }
 
-        $recentInvoices = SalesInvoice::with('client:id,name,pan_number')
+        $recentInvoices = ! $canViewSales ? null : SalesInvoice::with('client:id,name,pan_number')
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->limit(6)
             ->get();
 
-        $recentBills = PurchaseInvoice::with('vendor:id,name,pan_number')
+        $recentBills = ! $canViewPurchases ? null : PurchaseInvoice::with('vendor:id,name,pan_number')
             ->orderByDesc('bill_date')
             ->orderByDesc('id')
             ->limit(6)
             ->get();
 
-        $pendingSalaryEtds = $this->payrollReportService->taxDeductionsAndDeposits($fy?->id)['summary']['pending_etds_remittance_npr'] ?? '0.00';
+        $pendingSalaryEtds = $user->hasPermission('payroll.view')
+            ? ($this->payrollReportService->taxDeductionsAndDeposits($fy?->id)['summary']['pending_etds_remittance_npr'] ?? '0.00')
+            : null;
 
-        $negativeBanks = BankAccount::with('coaAccount:id,code,name')
+        $negativeBanks = ! $user->hasPermission('accounts.view') ? null : BankAccount::with('coaAccount:id,code,name')
             ->where('is_active', true)
             ->get()
             ->map(function (BankAccount $bank) {
@@ -157,23 +171,25 @@ class DashboardController extends Controller
 
         return response()->json([
             'data' => [
-                'company' => $company,
+                'company' => $user->hasPermission('settings.view') ? $company : null,
                 'today_ad' => $todayAd,
                 'today_bs' => $todayBs,
                 'kpis' => [
-                    'cash_balance_npr' => $cf['closing_cash_npr'],
+                    'cash_balance_npr' => $cf['closing_cash_npr'] ?? null,
                     'accounts_receivable_npr' => $openReceivables,
                     'accounts_payable_npr' => $openPayables,
-                    'fy_revenue_npr' => $pl['total_revenue_npr'],
-                    'fy_expense_npr' => $pl['total_expense_npr'],
-                    'fy_net_profit_npr' => $pl['net_profit_npr'],
-                    'total_assets_npr' => $bs['total_assets_npr'],
+                    'fy_revenue_npr' => $pl['total_revenue_npr'] ?? null,
+                    'fy_expense_npr' => $pl['total_expense_npr'] ?? null,
+                    'fy_net_profit_npr' => $pl['net_profit_npr'] ?? null,
+                    'total_assets_npr' => $bs['total_assets_npr'] ?? null,
                     'pending_tds_payable_npr' => $pendingTdsPayable,
                     'pending_tds_receivable_npr' => $pendingTdsReceivable,
                     'pending_salary_etds_npr' => $pendingSalaryEtds,
-                    'client_count' => Client::count(),
-                    'vendor_count' => Vendor::count(),
-                    'posted_je_count' => JournalEntry::where('status', JournalEntry::STATUS_POSTED)->count(),
+                    'client_count' => $user->hasPermission('clients.view') ? Client::count() : null,
+                    'vendor_count' => $user->hasPermission('vendors.view') ? Vendor::count() : null,
+                    'posted_je_count' => $user->hasPermission('journals.view')
+                        ? JournalEntry::where('status', JournalEntry::STATUS_POSTED)->count()
+                        : null,
                 ],
                 'vat' => $vatSummary ? [
                     'period_code' => $currentPeriodCode,
@@ -195,7 +211,7 @@ class DashboardController extends Controller
                     'vat_period' => $currentPeriodCode,
                     'vat_status' => $vatSummary['schedule_10']['status'] ?? null,
                     'vat_settlement_status' => $vatSummary['schedule_10']['settlement_status'] ?? null,
-                    'vat_payable_npr' => $vatSummary['schedule_7']['net_vat_payable_npr'] ?? '0.00',
+                    'vat_payable_npr' => $canViewVat ? ($vatSummary['schedule_7']['net_vat_payable_npr'] ?? '0.00') : null,
                     'negative_bank_accounts' => $negativeBanks,
                 ],
                 'period_series' => $periodSeries,

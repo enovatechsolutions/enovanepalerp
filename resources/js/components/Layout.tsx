@@ -160,7 +160,7 @@ export function Layout() {
                     password_confirmation: pwConfirm,
                 }),
             });
-            setPwSuccess('Your password has been updated.');
+            setPwSuccess('Your password has been updated. Your other devices have been signed out.');
             setPwCurrent('');
             setPwNew('');
             setPwConfirm('');

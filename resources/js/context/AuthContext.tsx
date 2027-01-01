@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { apiRequest, getAuthToken, setAuthToken } from '../lib/api';
+import { apiRequest, getAuthToken, setAuthToken, SIGNED_OUT_EVENT } from '../lib/api';
 import { User } from '../types';
 
 interface AuthContextValue {
@@ -30,6 +30,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setUser(null);
             })
             .finally(() => setLoading(false));
+    }, []);
+
+    useEffect(() => {
+        const handleSignedOut = () => setUser(null);
+        window.addEventListener(SIGNED_OUT_EVENT, handleSignedOut);
+        return () => window.removeEventListener(SIGNED_OUT_EVENT, handleSignedOut);
     }, []);
 
     const login = async (email: string, password: string) => {

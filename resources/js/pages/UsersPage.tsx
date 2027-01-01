@@ -83,7 +83,7 @@ export function UsersPage() {
                 method: 'PUT',
                 body: JSON.stringify({ password: resetPassword }),
             });
-            setMessage(`Password updated for ${resetUserTarget.name} (${resetUserTarget.email}).`);
+            setMessage(`Password updated for ${resetUserTarget.name} (${resetUserTarget.email}). Any other signed-in devices have been signed out.`);
             setResetUserTarget(null);
             setResetPassword('');
             setResetConfirm('');

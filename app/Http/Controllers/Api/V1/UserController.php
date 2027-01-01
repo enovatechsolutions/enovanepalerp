@@ -93,7 +93,9 @@ class UserController extends Controller
 
         $old = $user->only(['name', 'email', 'phone', 'designation', 'is_active']);
 
-        DB::transaction(function () use ($user, $validated, $old) {
+        $currentToken = $request->user()->currentAccessToken();
+
+        DB::transaction(function () use ($user, $validated, $old, $currentToken) {
             $updates = collect($validated)->except(['password', 'role_ids'])->all();
             if (! empty($validated['password'])) {
                 $updates['password'] = Hash::make($validated['password']);
@@ -102,6 +104,12 @@ class UserController extends Controller
 
             if (array_key_exists('role_ids', $validated)) {
                 $user->roles()->sync($validated['role_ids']);
+            }
+
+            if (! $user->is_active) {
+                $user->revokeTokens();
+            } elseif (isset($updates['password'])) {
+                $user->revokeTokens(except: $currentToken);
             }
 
             $this->auditLogger->log('user.updated', $user, $old, $user->only(['name', 'email', 'phone', 'designation', 'is_active']));

@@ -47,10 +47,10 @@ A full-stack double-entry accounting, Nepal VAT/TDS compliance, multi-currency i
   - Individual employee salary disbursements, payment reversals, statutory tax/SSF deposit recording with voucher/e-TDS reference, employee final settlements, and payroll summary reports.
 
 ### 5. Security, RBAC, Attachments & Audit Trail
-- **Authentication & Password Management**: Laravel Sanctum API tokens with configurable expiration (`SANCTUM_EXPIRATION_MINUTES`, default `480` minutes), `throttle:10,1` login rate limiting, self-service **Change My Password** modal (`POST /api/v1/auth/change-password`), and admin **Reset Password** UI on `/users`.
+- **Authentication & Password Management**: Laravel Sanctum API tokens with configurable expiration (`SANCTUM_EXPIRATION_MINUTES`, default `480` minutes), login rate limiting per address (`throttle:10,1`) and per account (10 attempts in 15 minutes), sign-out of other devices when a password changes or an account is deactivated, self-service **Change My Password** modal (`POST /api/v1/auth/change-password`), and admin **Reset Password** UI on `/users`.
 - **Role-Based Access Control (RBAC)** (`/users`): Granular `.view`, `.create`, `.post`, `.reverse`, `.manage`, `.approve`, and `.pay` permissions across every module.
 - **Private Document Attachments**: Supports uploading and downloading vouchers/receipts tied to invoices, bills, payments, journals, employees, payroll deposits, VAT returns, and advance tax installments, with strict cross-module permission validation in `AttachmentController`.
-- **Immutable Audit Logs** (`/audit-logs`): Tracks logins, password changes (`auth.password_changed`), postings, reversals, settings changes, and filings with user, IP, and timestamp.
+- **Immutable Audit Logs** (`/audit-logs`): Tracks logins, failed and blocked logins (`auth.login_failed`, `auth.login_blocked`), password changes (`auth.password_changed`), postings, reversals, settings changes, and filings with user, IP, and timestamp.
 
 ---
 

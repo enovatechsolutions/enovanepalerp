@@ -1,5 +1,8 @@
 const TOKEN_KEY = 'enova_auth_token';
 
+/** Fired when the server refuses the saved sign-in, for example after a password change on another device. */
+export const SIGNED_OUT_EVENT = 'enova:signed-out';
+
 export class ApiError extends Error {
     status: number;
     errors?: Record<string, string[]>;
@@ -51,6 +54,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     if (!response.ok) {
         if (response.status === 401) {
             setAuthToken(null);
+            window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
         }
         throw new ApiError(
             data.message || `Request failed (${response.status})`,

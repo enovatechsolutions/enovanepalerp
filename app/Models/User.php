@@ -7,7 +7,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\Contracts\HasAbilities;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class User extends Authenticatable
 {
@@ -68,5 +70,19 @@ class User extends Authenticatable
         }
 
         return in_array($slug, $this->permissionSlugs(), true);
+    }
+
+    /**
+     * Signs the user out on every device, except the one using the given token.
+     */
+    public function revokeTokens(?HasAbilities $except = null): void
+    {
+        $tokens = $this->tokens();
+
+        if ($except instanceof PersonalAccessToken) {
+            $tokens->whereKeyNot($except->getKey());
+        }
+
+        $tokens->delete();
     }
 }
