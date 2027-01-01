@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BankAccountController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BillShareController;
 use App\Http\Controllers\Api\V1\ClientController;
 use App\Http\Controllers\Api\V1\CompanySettingController;
 use App\Http\Controllers\Api\V1\ComplianceController;
@@ -32,6 +33,14 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+    // Public Client Shared Bill Portal (password / OTP protected, rate limited & signed stream)
+    Route::get('/public/bill-shares/{token}', [BillShareController::class, 'publicShow'])->middleware('throttle:30,1');
+    Route::post('/public/bill-shares/{token}/request-otp', [BillShareController::class, 'publicRequestOtp'])->middleware('throttle:5,1');
+    Route::post('/public/bill-shares/{token}/unlock', [BillShareController::class, 'publicUnlock'])->middleware('throttle:8,1');
+    Route::get('/public/bill-shares/{token}/stream', [BillShareController::class, 'publicStream'])
+        ->middleware('signed')
+        ->name('public.bill-shares.stream');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -230,10 +239,21 @@ Route::prefix('v1')->group(function () {
         Route::post('/expense-claims/{expenseClaim}/settle', [ExpenseClaimController::class, 'settle'])->middleware('permission:reimbursements.pay');
         Route::post('/expense-claim-settlements/{expenseClaimSettlement}/reverse', [ExpenseClaimController::class, 'reverseSettlement'])->middleware('permission:reimbursements.pay');
 
+        // Bills Archive & Password-Protected Client Bill Sharing
+        Route::get('/bills-archive', [BillShareController::class, 'archive'])->middleware('permission:bills.view_archive');
+        Route::get('/shared-bills', [BillShareController::class, 'sharedBillsIndex'])->middleware('permission:bills.view_archive|bills.share|sales.view');
+        Route::post('/shared-bills', [BillShareController::class, 'storeSharedBill'])->middleware('permission:bills.share');
+        Route::delete('/shared-bills/{sharedBill}', [BillShareController::class, 'destroySharedBill'])->middleware('permission:bills.share');
+        Route::post('/bill-shares', [BillShareController::class, 'storeShare'])->middleware('permission:bills.share');
+        Route::post('/bill-shares/{billShare}/rotate-password', [BillShareController::class, 'rotatePassword'])->middleware('permission:bills.share');
+        Route::post('/bill-shares/{billShare}/revoke', [BillShareController::class, 'revoke'])->middleware('permission:bills.share');
+
         // Document Attachments
-        Route::get('/attachments', [AttachmentController::class, 'index'])->middleware('permission:audit_logs.view|employees.view|payroll.view|sales.view|purchases.view|vat_reports.view|reimbursements.view|reconciliation.view');
-        Route::post('/attachments', [AttachmentController::class, 'store'])->middleware('permission:sales.create|purchases.create|payments.post|journals.create|employees.manage|payroll.pay|vat_reports.finalize|reimbursements.create|reconciliation.manage');
-        Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download'])->middleware('permission:sales.view|purchases.view|payments.view|journals.view|employees.view|payroll.view|vat_reports.view|reimbursements.view|reconciliation.view');
+        Route::get('/attachments', [AttachmentController::class, 'index'])->middleware('permission:audit_logs.view|employees.view|payroll.view|sales.view|purchases.view|vat_reports.view|reimbursements.view|reconciliation.view|bills.view_archive');
+        Route::post('/attachments', [AttachmentController::class, 'store'])->middleware('permission:sales.create|purchases.create|payments.post|journals.create|employees.manage|payroll.pay|vat_reports.finalize|reimbursements.create|reconciliation.manage|bills.share');
+        Route::get('/attachments/{attachment}/view', [AttachmentController::class, 'view'])->middleware('permission:sales.view|purchases.view|payments.view|journals.view|employees.view|payroll.view|vat_reports.view|reimbursements.view|reconciliation.view|bills.view_archive');
+        Route::get('/attachments/{attachment}/download', [AttachmentController::class, 'download'])->middleware('permission:sales.view|purchases.view|payments.view|journals.view|employees.view|payroll.view|vat_reports.view|reimbursements.view|reconciliation.view|bills.view_archive');
+        Route::delete('/attachments/{attachment}', [AttachmentController::class, 'destroy'])->middleware('permission:sales.create|purchases.create|payments.post|journals.create|employees.manage|payroll.pay|vat_reports.finalize|reimbursements.create|reconciliation.manage|bills.share');
 
         // Audit Logs
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit_logs.view');

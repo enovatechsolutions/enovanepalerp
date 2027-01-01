@@ -26,6 +26,8 @@ import { FixedAssetsPage } from './pages/FixedAssetsPage';
 import { VatReportsPage } from './pages/VatReportsPage';
 import { FinancialReportsPage } from './pages/FinancialReportsPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { BillsArchivePage } from './pages/BillsArchivePage';
+import { SharedBillPublicPage } from './pages/SharedBillPublicPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
     const { user, loading } = useAuth();
@@ -51,6 +53,7 @@ export function App() {
             <BrowserRouter>
                 <Routes>
                     <Route path="/login" element={<LoginPage />} />
+                    <Route path="/shared-bill/:token" element={<SharedBillPublicPage />} />
                     <Route
                         path="/"
                         element={
@@ -70,6 +73,7 @@ export function App() {
                         <Route path="users" element={<UsersPage />} />
                         <Route path="sales" element={<SalesPage />} />
                         <Route path="purchases" element={<PurchasesPage />} />
+                        <Route path="bills" element={<BillsArchivePage />} />
                         <Route path="payments" element={<PaymentsPage />} />
                         <Route path="reimbursements" element={<ReimbursementsPage />} />
                         <Route path="bank-reconciliation" element={<BankReconciliationPage />} />

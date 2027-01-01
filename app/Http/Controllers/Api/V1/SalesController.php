@@ -71,7 +71,7 @@ class SalesController extends Controller
 
     public function invoices(Request $request): JsonResponse
     {
-        $query = SalesInvoice::with(['client:id,code,name,pan_number,vat_number,address,city,client_type,currency_code', 'items', 'journalEntry:id,entry_number,status', 'attachments'])
+        $query = SalesInvoice::with(['client:id,code,name,email,pan_number,vat_number,address,city,client_type,currency_code', 'items', 'journalEntry:id,entry_number,status', 'attachments.billShares'])
             ->orderByDesc('invoice_date')
             ->orderByDesc('id');
 
@@ -89,7 +89,7 @@ class SalesController extends Controller
     {
         return response()->json([
             'data' => [
-                'invoice' => $salesInvoice->load(['client', 'items', 'journalEntry:id,entry_number,status', 'attachments']),
+                'invoice' => $salesInvoice->load(['client', 'items', 'journalEntry:id,entry_number,status', 'attachments.billShares']),
                 'company' => CompanySetting::current(),
             ],
         ]);

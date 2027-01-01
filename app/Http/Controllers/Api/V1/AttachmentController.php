@@ -16,11 +16,13 @@ use App\Models\Payment;
 use App\Models\PayrollStatutoryDeposit;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
+use App\Models\SharedBill;
 use App\Models\VatReturn;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -40,6 +42,7 @@ class AttachmentController extends Controller
         'advance_tax_installment' => AdvanceTaxInstallment::class,
         'expense_claim' => ExpenseClaim::class,
         'bank_statement' => BankStatement::class,
+        'shared_bill' => SharedBill::class,
     ];
 
     private const TYPE_PERMISSIONS = [
@@ -56,6 +59,7 @@ class AttachmentController extends Controller
         AdvanceTaxInstallment::class => ['view' => 'reports.view', 'upload' => 'payments.post'],
         ExpenseClaim::class => ['view' => 'reimbursements.view', 'upload' => 'reimbursements.create'],
         BankStatement::class => ['view' => 'reconciliation.view', 'upload' => 'reconciliation.manage'],
+        SharedBill::class => ['view' => 'bills.view_archive|sales.view', 'upload' => 'bills.share'],
     ];
 
     public function __construct(private readonly AuditLogger $auditLogger) {}
@@ -122,10 +126,56 @@ class AttachmentController extends Controller
         return Storage::disk($attachment->disk)->download($attachment->path, $attachment->file_name);
     }
 
+    public function view(Request $request, Attachment $attachment): StreamedResponse
+    {
+        $this->authorizeModelType($request, $attachment->attachable_type, 'view');
+
+        if (! Storage::disk($attachment->disk)->exists($attachment->path)) {
+            abort(404, 'Attachment file not found.');
+        }
+
+        return Storage::disk($attachment->disk)->response(
+            $attachment->path,
+            $attachment->file_name,
+            [
+                'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+                'Content-Disposition' => 'inline; filename="'.addslashes($attachment->file_name).'"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]
+        );
+    }
+
+    public function destroy(Request $request, Attachment $attachment): JsonResponse
+    {
+        $this->authorizeModelType($request, $attachment->attachable_type, 'upload');
+
+        DB::transaction(function () use ($attachment): void {
+            $attachment->billShares()->delete();
+
+            if (Storage::disk($attachment->disk)->exists($attachment->path)) {
+                Storage::disk($attachment->disk)->delete($attachment->path);
+            }
+
+            $this->auditLogger->log('attachment.deleted', $attachment, [
+                'file_name' => $attachment->file_name,
+                'attachable_type' => $attachment->attachable_type,
+                'attachable_id' => $attachment->attachable_id,
+            ]);
+
+            $attachment->delete();
+        });
+
+        return response()->json(['message' => 'Attachment deleted.']);
+    }
+
     private function authorizeModelType(Request $request, string $modelClass, string $action): void
     {
         $required = self::TYPE_PERMISSIONS[$modelClass][$action] ?? null;
-        if (! $required || ! $request->user()?->hasPermission($required)) {
+        $user = $request->user();
+        $allowed = $required && $user && collect(explode('|', $required))
+            ->contains(fn (string $perm): bool => $user->hasPermission(trim($perm)));
+
+        if (! $allowed) {
             abort(403, "Forbidden: missing required permission [{$required}] for attachment resource.");
         }
     }

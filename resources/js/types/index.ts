@@ -210,12 +210,84 @@ export interface Item {
     description: string | null;
 }
 
+export interface BillShareRecord {
+    id: number;
+    attachment_id: number;
+    sales_invoice_id: number | null;
+    shared_bill_id: number | null;
+    client_id: number | null;
+    recipient_name: string | null;
+    recipient_email: string | null;
+    share_token: string;
+    require_email_otp: boolean;
+    expires_at: string | null;
+    revoked_at: string | null;
+    view_count: number;
+    download_count: number;
+    last_viewed_at: string | null;
+    status?: 'active' | 'expired' | 'revoked';
+    share_url?: string;
+}
+
 export interface AttachmentRecord {
     id: number;
     file_name: string;
     mime_type: string | null;
     size_bytes: number;
     created_at: string;
+    bill_shares?: BillShareRecord[];
+}
+
+export interface SharedBillRecord {
+    id: number;
+    title: string;
+    reference_no: string | null;
+    bill_date: string | null;
+    bs_date: string | null;
+    bs_period: string | null;
+    client_id: number | null;
+    recipient_name: string;
+    recipient_email: string | null;
+    amount_npr: string | null;
+    notes: string | null;
+    client?: { id: number; code: string; name: string; email: string | null } | null;
+    creator?: { id: number; name: string } | null;
+    attachments?: AttachmentRecord[];
+}
+
+export interface BillArchiveRow {
+    attachment_id: number;
+    source_type: 'sales_invoice' | 'purchase_invoice' | 'shared_bill';
+    source_label: string;
+    entity_id: number;
+    title: string;
+    reference_no: string | null;
+    party_name: string;
+    party_email: string | null;
+    bill_date: string | null;
+    bs_date: string | null;
+    bs_period: string | null;
+    amount_npr: string | null;
+    doc_status: string;
+    file_name: string;
+    mime_type: string | null;
+    size_bytes: number;
+    uploaded_by: string | null;
+    uploaded_at: string | null;
+    can_share: boolean;
+    latest_share: {
+        id: number;
+        status: 'active' | 'expired' | 'revoked';
+        share_url: string;
+        recipient_name: string | null;
+        recipient_email: string | null;
+        require_email_otp: boolean;
+        expires_at: string | null;
+        revoked_at: string | null;
+        view_count: number;
+        download_count: number;
+        last_viewed_at: string | null;
+    } | null;
 }
 
 export interface EmployeeTaxDeclaration {

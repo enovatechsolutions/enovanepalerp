@@ -9,6 +9,7 @@ import {
     Clock,
     FileCheck2,
     FileSpreadsheet,
+    FileUp,
     HandCoins,
     KeyRound,
     Landmark,
@@ -70,6 +71,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
         items: [
             { to: '/sales', label: 'Sales & Quotations', icon: Receipt, permission: 'sales.view' },
             { to: '/purchases', label: 'Purchases & Expenses', icon: FileSpreadsheet, permission: 'purchases.view' },
+            { to: '/bills', label: 'Bills & Shares', icon: FileUp, permission: 'bills.view_archive' },
             { to: '/payments', label: 'Payments & TDS', icon: Wallet, permission: 'payments.view' },
             { to: '/reimbursements', label: 'Reimbursements & Director', icon: HandCoins, permission: 'reimbursements.view' },
         ],

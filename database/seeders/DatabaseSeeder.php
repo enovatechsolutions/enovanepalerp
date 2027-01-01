@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
             PayrollSeeder::class,
             ReimbursementSeeder::class,
             TaxAndAssetComplianceSeeder::class,
+            BillShareSeeder::class,
         ]);
     }
 }

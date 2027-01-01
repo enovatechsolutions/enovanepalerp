@@ -327,6 +327,18 @@ class Phase9IrdComplianceTest extends TestCase
         $this->actingAs($salesUser, 'sanctum')
             ->getJson('/api/v1/attachments/'.$vatAtt->json('data.id').'/download')
             ->assertStatus(403);
+
+        // Sales user CANNOT delete a vat_return attachment, but CAN delete their own sales_invoice attachment
+        $this->actingAs($salesUser, 'sanctum')
+            ->deleteJson('/api/v1/attachments/'.$vatAtt->json('data.id'))
+            ->assertStatus(403);
+
+        $salesAttId = (int) $salesAtt->json('data.id');
+        $this->actingAs($salesUser, 'sanctum')
+            ->deleteJson("/api/v1/attachments/{$salesAttId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('attachments', ['id' => $salesAttId]);
     }
 
     private function postDomesticSale(User $user, string $date): int

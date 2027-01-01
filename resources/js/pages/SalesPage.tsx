@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Trash2 } from 'lucide-react';
 import { AttachmentCell } from '../components/AttachmentCell';
 import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
+import { QuickSharedBillForm } from '../components/QuickSharedBillForm';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
 import { amountToNprWords } from '../lib/csv';
-import { AttachmentRecord, Client, CompanySetting, Item, TaxRate } from '../types';
+import { AttachmentRecord, Client, CompanySetting, Item, SharedBillRecord, TaxRate } from '../types';
 
 interface SalesLineForm {
     item_id: string;
@@ -48,7 +49,7 @@ interface InvoiceRow {
     credited_amount: string;
     status: string;
     payment_status: string;
-    client?: { id: number; name: string; pan_number?: string | null; vat_number?: string | null; address?: string | null; city?: string | null };
+    client?: { id: number; name: string; email?: string | null; pan_number?: string | null; vat_number?: string | null; address?: string | null; city?: string | null };
     attachments?: AttachmentRecord[];
 }
 
@@ -71,14 +72,17 @@ export function SalesPage() {
     const canCreate = hasPermission('sales.create');
     const canPost = hasPermission('sales.post');
     const canReverse = hasPermission('sales.reverse');
+    const canShare = hasPermission('bills.share');
+    const canViewShared = canShare || hasPermission('bills.view_archive');
 
-    const [tab, setTab] = useState<'invoices' | 'quotations' | 'credit_notes'>('invoices');
+    const [tab, setTab] = useState<'invoices' | 'quotations' | 'credit_notes' | 'shared_bills'>('invoices');
     const [clients, setClients] = useState<Client[]>([]);
     const [items, setItems] = useState<Item[]>([]);
     const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
     const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
     const [quotations, setQuotations] = useState<QuotationRow[]>([]);
     const [creditNotes, setCreditNotes] = useState<CreditNoteRow[]>([]);
+    const [sharedBills, setSharedBills] = useState<SharedBillRecord[]>([]);
     const [error, setError] = useState<string | null>(null);
 
     const [docType, setDocType] = useState<'invoice' | 'quotation'>('invoice');
@@ -109,6 +113,11 @@ export function SalesPage() {
         apiRequest<{ data: InvoiceRow[] }>('/sales-invoices').then((r) => setInvoices(r.data));
         apiRequest<{ data: QuotationRow[] }>('/quotations').then((r) => setQuotations(r.data));
         apiRequest<{ data: CreditNoteRow[] }>('/credit-notes').then((r) => setCreditNotes(r.data));
+        if (canViewShared) {
+            apiRequest<{ data: SharedBillRecord[] }>('/shared-bills')
+                .then((r) => setSharedBills(r.data))
+                .catch(() => {});
+        }
     };
 
     useEffect(() => {
@@ -237,12 +246,15 @@ export function SalesPage() {
                     { key: 'invoices', label: 'Invoices', count: invoices.length },
                     { key: 'quotations', label: 'Quotations', count: quotations.length },
                     { key: 'credit_notes', label: 'Credit Notes', count: creditNotes.length },
+                    ...(canViewShared
+                        ? [{ key: 'shared_bills' as const, label: 'Quick Shared Bills', count: sharedBills.length }]
+                        : []),
                 ]}
             />
 
             {error && <div className="alert alert--bad">{error}</div>}
 
-            {canCreate && tab !== 'credit_notes' && (
+            {canCreate && tab !== 'credit_notes' && tab !== 'shared_bills' && (
                 <form onSubmit={(e) => submitDocument(e, false)} className="card space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="chead mb-0">
@@ -433,7 +445,7 @@ export function SalesPage() {
                                     <th className="r">Grand Total</th>
                                     <th>Status</th>
                                     <th className="hide-sm">Payment</th>
-                                    <th className="hide-sm">Docs</th>
+                                    <th>Docs / Share</th>
                                     <th className="r">Actions</th>
                                 </tr>
                             </thead>
@@ -483,12 +495,18 @@ export function SalesPage() {
                                                     {inv.payment_status.replace('_', ' ')}
                                                 </span>
                                             </td>
-                                            <td className="hide-sm">
+                                            <td>
                                                 <AttachmentCell
                                                     entityType="sales_invoice"
                                                     entityId={inv.id}
                                                     attachments={inv.attachments}
                                                     canUpload={canCreate}
+                                                    canShare={canShare}
+                                                    shareContext={{
+                                                        title: `Sales Invoice ${inv.invoice_number}`,
+                                                        defaultRecipientName: inv.client?.name,
+                                                        defaultRecipientEmail: inv.client?.email,
+                                                    }}
                                                     onUploaded={load}
                                                 />
                                             </td>
@@ -622,6 +640,98 @@ export function SalesPage() {
                         </table>
                     </div>
                 </section>
+            )}
+
+            {tab === 'shared_bills' && canViewShared && (
+                <div className="space-y-4">
+                    {canShare && <QuickSharedBillForm clients={clients} onCreated={load} />}
+                    <section className="card card--flush">
+                        <div className="table-wrap">
+                            <table className="table table--stack">
+                                <thead>
+                                    <tr>
+                                        <th>Title / Ref</th>
+                                        <th>Client / Recipient</th>
+                                        <th className="hide-sm">Date (BS / AD)</th>
+                                        <th className="r">Amount (NPR)</th>
+                                        <th>Bill & Client Share</th>
+                                        <th className="r">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {sharedBills.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={6} className="text-center py-8 muted">
+                                                No standalone shared bills uploaded yet.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        sharedBills.map((sb) => (
+                                            <tr key={sb.id}>
+                                                <td>
+                                                    <div className="bold">{sb.title}</div>
+                                                    {sb.reference_no && (
+                                                        <div className="text-xs font-mono muted">{sb.reference_no}</div>
+                                                    )}
+                                                </td>
+                                                <td>
+                                                    <div>{sb.recipient_name}</div>
+                                                    {sb.recipient_email && (
+                                                        <div className="text-xs muted">{sb.recipient_email}</div>
+                                                    )}
+                                                </td>
+                                                <td className="hide-sm font-mono text-xs muted">
+                                                    {sb.bs_date ? `${sb.bs_date} (${sb.bill_date})` : '—'}
+                                                </td>
+                                                <td className="r font-mono">
+                                                    {sb.amount_npr ? formatMoney(sb.amount_npr, 'NPR') : '—'}
+                                                </td>
+                                                <td>
+                                                    <AttachmentCell
+                                                        entityType="shared_bill"
+                                                        entityId={sb.id}
+                                                        attachments={sb.attachments}
+                                                        canUpload={canShare}
+                                                        canShare={canShare}
+                                                        shareContext={{
+                                                            title: sb.title,
+                                                            defaultRecipientName: sb.recipient_name,
+                                                            defaultRecipientEmail: sb.recipient_email,
+                                                        }}
+                                                        onUploaded={load}
+                                                    />
+                                                </td>
+                                                <td className="r">
+                                                    {canShare && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={async () => {
+                                                                if (
+                                                                    !window.confirm(
+                                                                        `Delete standalone shared bill "${sb.title}"?`
+                                                                    )
+                                                                ) {
+                                                                    return;
+                                                                }
+                                                                await apiRequest(`/shared-bills/${sb.id}`, {
+                                                                    method: 'DELETE',
+                                                                });
+                                                                load();
+                                                            }}
+                                                            className="btn btn--sm btn--danger"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
             )}
 
             {printInvoice && (
