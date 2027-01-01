@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { AttachmentCell } from '../components/AttachmentCell';
 import { DualDateInput } from '../components/DualDateInput';
 import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { animateDrawerClose, animateDrawerOpen } from '../lib/motion';
 import {
     Account,
     BankAccount,
@@ -111,8 +112,10 @@ export function ReimbursementsPage() {
     const [notes, setNotes] = useState('');
     const [lines, setLines] = useState<ClaimLineForm[]>([emptyLine(todayIso())]);
 
-    // Expanded claim & settlement drawer/panel
-    const [expandedClaimId, setExpandedClaimId] = useState<number | null>(null);
+    // Right detail drawer & settlement panel state
+    const [selectedClaimId, setSelectedClaimId] = useState<number | null>(null);
+    const drawerRef = useRef<HTMLDivElement>(null);
+    const scrimRef = useRef<HTMLDivElement>(null);
     const [settlingClaim, setSettlingClaim] = useState<ExpenseClaimRow | null>(null);
     const [settleBankId, setSettleBankId] = useState('');
     const [settleDate, setSettleDate] = useState(todayIso());
@@ -120,6 +123,21 @@ export function ReimbursementsPage() {
     const [settleRef, setSettleRef] = useState('');
     const [settleAmount, setSettleAmount] = useState('');
     const [settleNotes, setSettleNotes] = useState('');
+
+    const selectedClaim = useMemo(
+        () => claims.find((c) => c.id === selectedClaimId) ?? null,
+        [claims, selectedClaimId]
+    );
+
+    useEffect(() => {
+        if (selectedClaimId !== null) {
+            animateDrawerOpen(drawerRef.current, scrimRef.current);
+        }
+    }, [selectedClaimId]);
+
+    const closeDrawer = () => {
+        animateDrawerClose(drawerRef.current, scrimRef.current, () => setSelectedClaimId(null));
+    };
 
     const load = () => {
         apiRequest<{ data: ExpenseClaimRow[]; summary: typeof summary }>('/expense-claims').then((r) => {
@@ -408,92 +426,116 @@ export function ReimbursementsPage() {
                                 </p>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
                                 {activeClaimType === 'employee_reimbursement' ? (
-                                    <select
-                                        required
-                                        value={employeeId}
-                                        onChange={(e) => setEmployeeId(e.target.value)}
-                                        className="select"
-                                    >
-                                        <option value="">Select Employee</option>
-                                        {employees.map((emp) => (
-                                            <option key={emp.id} value={emp.id}>
-                                                {emp.employee_code} — {emp.full_name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                ) : (
-                                    <>
+                                    <div className="md:col-span-4">
+                                        <label className="field-label">Employee *</label>
                                         <select
+                                            required
                                             value={employeeId}
-                                            onChange={(e) => {
-                                                setEmployeeId(e.target.value);
-                                                const emp = employees.find((x) => String(x.id) === e.target.value);
-                                                if (emp) {
-                                                    setDirectorName(emp.full_name);
-                                                    setDirectorPan(emp.pan_number ?? '');
-                                                }
-                                            }}
-                                            className="select"
+                                            onChange={(e) => setEmployeeId(e.target.value)}
+                                            className="select w-full"
                                         >
-                                            <option value="">External / Non-Payroll Director</option>
+                                            <option value="">Select Employee</option>
                                             {employees.map((emp) => (
                                                 <option key={emp.id} value={emp.id}>
-                                                    {emp.full_name} (Emp: {emp.employee_code})
+                                                    {emp.employee_code} — {emp.full_name}
                                                 </option>
                                             ))}
                                         </select>
-                                        <input
-                                            required={!employeeId}
-                                            placeholder="Director / Officer Name"
-                                            value={directorName}
-                                            onChange={(e) => setDirectorName(e.target.value)}
-                                            className="input"
-                                        />
-                                        <input
-                                            placeholder="Director PAN (Optional)"
-                                            value={directorPan}
-                                            onChange={(e) => setDirectorPan(e.target.value)}
-                                            className="input font-mono"
-                                        />
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="md:col-span-3">
+                                            <label className="field-label">Linked Employee (Optional)</label>
+                                            <select
+                                                value={employeeId}
+                                                onChange={(e) => {
+                                                    setEmployeeId(e.target.value);
+                                                    const emp = employees.find((x) => String(x.id) === e.target.value);
+                                                    if (emp) {
+                                                        setDirectorName(emp.full_name);
+                                                        setDirectorPan(emp.pan_number ?? '');
+                                                    }
+                                                }}
+                                                className="select w-full"
+                                            >
+                                                <option value="">External / Non-Payroll Director</option>
+                                                {employees.map((emp) => (
+                                                    <option key={emp.id} value={emp.id}>
+                                                        {emp.full_name} (Emp: {emp.employee_code})
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="md:col-span-3">
+                                            <label className="field-label">Director / Officer Name *</label>
+                                            <input
+                                                required={!employeeId}
+                                                placeholder="e.g. Maya Rai"
+                                                value={directorName}
+                                                onChange={(e) => setDirectorName(e.target.value)}
+                                                className="input w-full"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-2">
+                                            <label className="field-label">Director PAN</label>
+                                            <input
+                                                placeholder="9-digit PAN"
+                                                value={directorPan}
+                                                onChange={(e) => setDirectorPan(e.target.value)}
+                                                className="input font-mono w-full"
+                                            />
+                                        </div>
                                     </>
                                 )}
 
-                                <DualDateInput
-                                    required
-                                    value={claimDate}
-                                    onChange={setClaimDate}
-                                    ariaLabel="Claim date"
-                                />
+                                <div className="md:col-span-4">
+                                    <label className="field-label">Claim Date (BS / AD) *</label>
+                                    <DualDateInput
+                                        required
+                                        value={claimDate}
+                                        onChange={setClaimDate}
+                                        ariaLabel="Claim date"
+                                    />
+                                </div>
 
-                                <input
-                                    required
-                                    placeholder="Claim / Voucher Purpose (e.g. Client site visit, Office internet)"
-                                    value={title}
-                                    onChange={(e) => setTitle(e.target.value)}
-                                    className={`input ${activeClaimType === 'employee_reimbursement' ? 'md:col-span-2' : 'md:col-span-2'}`}
-                                />
+                                <div className={activeClaimType === 'employee_reimbursement' ? 'md:col-span-4' : 'md:col-span-6'}>
+                                    <label className="field-label">Claim / Voucher Purpose *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. Bhadra Domain Purchases or Office internet"
+                                        value={title}
+                                        onChange={(e) => setTitle(e.target.value)}
+                                        className="input w-full"
+                                    />
+                                </div>
 
                                 {activeClaimType === 'director_personal_payment' && (
                                     <>
-                                        <select
-                                            value={directorFundSource}
-                                            onChange={(e) =>
-                                                setDirectorFundSource(e.target.value as typeof directorFundSource)
-                                            }
-                                            className="select"
-                                        >
-                                            <option value="personal_bank_transfer">Personal Bank Transfer / ConnectIPS</option>
-                                            <option value="personal_card_or_wallet">Personal Card / Digital Wallet</option>
-                                            <option value="personal_cash">Personal Cash (IRD Source Scrutiny)</option>
-                                        </select>
-                                        <input
-                                            placeholder="Personal Bank / Txn Ref #"
-                                            value={directorPaymentRef}
-                                            onChange={(e) => setDirectorPaymentRef(e.target.value)}
-                                            className="input font-mono"
-                                        />
+                                        <div className="md:col-span-3">
+                                            <label className="field-label">Director Fund Source</label>
+                                            <select
+                                                value={directorFundSource}
+                                                onChange={(e) =>
+                                                    setDirectorFundSource(e.target.value as typeof directorFundSource)
+                                                }
+                                                className="select w-full"
+                                            >
+                                                <option value="personal_bank_transfer">Personal Bank Transfer / ConnectIPS</option>
+                                                <option value="personal_card_or_wallet">Personal Card / Digital Wallet</option>
+                                                <option value="personal_cash">Personal Cash (IRD Source Scrutiny)</option>
+                                            </select>
+                                        </div>
+                                        <div className="md:col-span-3">
+                                            <label className="field-label">Personal Bank / Txn Ref #</label>
+                                            <input
+                                                placeholder="e.g. CIPS-90821"
+                                                value={directorPaymentRef}
+                                                onChange={(e) => setDirectorPaymentRef(e.target.value)}
+                                                className="input font-mono w-full"
+                                            />
+                                        </div>
                                     </>
                                 )}
                             </div>
@@ -507,149 +549,185 @@ export function ReimbursementsPage() {
                                             className="p-3 rounded-xl space-y-2.5"
                                             style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}
                                         >
-                                            <div className="grid grid-cols-1 md:grid-cols-6 gap-2 items-start">
-                                                <DualDateInput
-                                                    size="sm"
-                                                    value={line.expense_date}
-                                                    onChange={(val) => updateLine(idx, { expense_date: val })}
-                                                    ariaLabel={`Line ${idx + 1} expense date`}
-                                                />
-                                                <select
-                                                    required
-                                                    value={line.expense_account_id}
-                                                    onChange={(e) => updateLine(idx, { expense_account_id: e.target.value })}
-                                                    className="select select--sm"
-                                                >
-                                                    <option value="">Expense / Asset Account</option>
-                                                    {accounts.map((a) => (
-                                                        <option key={a.id} value={a.id}>
-                                                            {a.code} — {a.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <select
-                                                    value={line.vendor_id}
-                                                    onChange={(e) => {
-                                                        const v = vendors.find((x) => String(x.id) === e.target.value);
-                                                        updateLine(idx, {
-                                                            vendor_id: e.target.value,
-                                                            vendor_name: v ? v.name : line.vendor_name,
-                                                            vendor_pan: v?.pan_number ?? line.vendor_pan,
-                                                            tds_category_id: v?.default_tds_category_id
-                                                                ? String(v.default_tds_category_id)
-                                                                : line.tds_category_id,
-                                                        });
-                                                    }}
-                                                    className="select select--sm"
-                                                >
-                                                    <option value="">Ad-hoc Vendor / Payee</option>
-                                                    {vendors.map((v) => (
-                                                        <option key={v.id} value={v.id}>
-                                                            {v.name} {v.pan_number ? `(PAN ${v.pan_number})` : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <input
-                                                    required
-                                                    placeholder="Vendor / Shop Name"
-                                                    value={line.vendor_name}
-                                                    onChange={(e) => updateLine(idx, { vendor_name: e.target.value })}
-                                                    className="input input--sm"
-                                                />
-                                                <input
-                                                    placeholder="Vendor PAN (Req >2,000)"
-                                                    value={line.vendor_pan}
-                                                    onChange={(e) => updateLine(idx, { vendor_pan: e.target.value })}
-                                                    className="input input--sm font-mono"
-                                                />
-                                                <input
-                                                    placeholder="Bill / Tax Invoice #"
-                                                    value={line.vendor_invoice_no}
-                                                    onChange={(e) => updateLine(idx, { vendor_invoice_no: e.target.value })}
-                                                    className="input input--sm font-mono"
-                                                />
-                                            </div>
-
-                                            <div className="grid grid-cols-1 md:grid-cols-7 gap-2 items-center">
-                                                <input
-                                                    required
-                                                    placeholder="Expense description"
-                                                    value={line.description}
-                                                    onChange={(e) => updateLine(idx, { description: e.target.value })}
-                                                    className="input input--sm md:col-span-2"
-                                                />
-                                                <select
-                                                    value={line.invoice_type}
-                                                    onChange={(e) => {
-                                                        const invType = e.target.value as ClaimLineForm['invoice_type'];
-                                                        updateLine(idx, {
-                                                            invoice_type: invType,
-                                                            vat_claimability: invType === 'full_tax_invoice' ? 'full' : 'none',
-                                                            tax_rate_id:
-                                                                invType === 'pan_bill' || invType === 'no_bill'
-                                                                    ? ''
-                                                                    : line.tax_rate_id,
-                                                        });
-                                                    }}
-                                                    className="select select--sm"
-                                                >
-                                                    <option value="full_tax_invoice">Full Tax Invoice (VAT)</option>
-                                                    <option value="abbreviated_tax_invoice">Abbreviated Inv (&le;10k, No ITC)</option>
-                                                    <option value="pan_bill">PAN Bill (No VAT)</option>
-                                                    <option value="no_bill">No Bill / Receipt</option>
-                                                </select>
-                                                <select
-                                                    value={line.payment_method_by_claimant}
-                                                    onChange={(e) =>
-                                                        updateLine(idx, {
-                                                            payment_method_by_claimant: e.target
-                                                                .value as ClaimLineForm['payment_method_by_claimant'],
-                                                        })
-                                                    }
-                                                    className="select select--sm"
-                                                >
-                                                    <option value="bank_transfer">Paid via Bank / ConnectIPS</option>
-                                                    <option value="card_wallet">Paid via Card / eSewa / Khalti</option>
-                                                    <option value="cheque">Paid via Cheque</option>
-                                                    <option value="cash">Paid in Cash (&le;25k limit)</option>
-                                                </select>
-                                                <input
-                                                    required
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0.01"
-                                                    placeholder="Subtotal NPR"
-                                                    value={line.subtotal_npr}
-                                                    onChange={(e) => updateLine(idx, { subtotal_npr: e.target.value })}
-                                                    className="input input--sm text-right font-mono"
-                                                />
-                                                <select
-                                                    disabled={line.invoice_type === 'pan_bill' || line.invoice_type === 'no_bill'}
-                                                    value={line.tax_rate_id}
-                                                    onChange={(e) => updateLine(idx, { tax_rate_id: e.target.value })}
-                                                    className="select select--sm"
-                                                >
-                                                    <option value="">No VAT (0%)</option>
-                                                    {taxRates.map((tr) => (
-                                                        <option key={tr.id} value={tr.id}>
-                                                            {tr.name} ({tr.rate}%)
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <div className="flex items-center gap-1">
+                                            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
+                                                <div className="md:col-span-3">
+                                                    <label className="field-label--sub">Expense Date (BS / AD)</label>
+                                                    <DualDateInput
+                                                        size="sm"
+                                                        value={line.expense_date}
+                                                        onChange={(val) => updateLine(idx, { expense_date: val })}
+                                                        ariaLabel={`Line ${idx + 1} expense date`}
+                                                    />
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Expense / Asset Account *</label>
                                                     <select
-                                                        value={line.tds_category_id}
-                                                        onChange={(e) => updateLine(idx, { tds_category_id: e.target.value })}
-                                                        className="select select--sm flex-1"
-                                                        title="Vendor TDS (Sec 88/89) if claimant paid a service/contract vendor"
+                                                        required
+                                                        value={line.expense_account_id}
+                                                        onChange={(e) => updateLine(idx, { expense_account_id: e.target.value })}
+                                                        className="select select--sm w-full"
                                                     >
-                                                        <option value="">No Vendor TDS</option>
-                                                        {tdsList.map((t) => (
-                                                            <option key={t.id} value={t.id}>
-                                                                {t.code} ({t.rate}%)
+                                                        <option value="">Select Account</option>
+                                                        {accounts.map((a) => (
+                                                            <option key={a.id} value={a.id}>
+                                                                {a.code} — {a.name}
                                                             </option>
                                                         ))}
                                                     </select>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Saved Vendor (Optional)</label>
+                                                    <select
+                                                        value={line.vendor_id}
+                                                        onChange={(e) => {
+                                                            const v = vendors.find((x) => String(x.id) === e.target.value);
+                                                            updateLine(idx, {
+                                                                vendor_id: e.target.value,
+                                                                vendor_name: v ? v.name : line.vendor_name,
+                                                                vendor_pan: v?.pan_number ?? line.vendor_pan,
+                                                                tds_category_id: v?.default_tds_category_id
+                                                                    ? String(v.default_tds_category_id)
+                                                                    : line.tds_category_id,
+                                                            });
+                                                        }}
+                                                        className="select select--sm w-full"
+                                                    >
+                                                        <option value="">Ad-hoc Vendor / Payee</option>
+                                                        {vendors.map((v) => (
+                                                            <option key={v.id} value={v.id}>
+                                                                {v.name} {v.pan_number ? `(PAN ${v.pan_number})` : ''}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Vendor / Shop Name *</label>
+                                                    <input
+                                                        required
+                                                        placeholder="e.g. Example Supplier Pvt. Ltd"
+                                                        value={line.vendor_name}
+                                                        onChange={(e) => updateLine(idx, { vendor_name: e.target.value })}
+                                                        className="input input--sm w-full"
+                                                    />
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Vendor PAN (Req &gt;2k)</label>
+                                                    <input
+                                                        placeholder="e.g. 601234567"
+                                                        value={line.vendor_pan}
+                                                        onChange={(e) => updateLine(idx, { vendor_pan: e.target.value })}
+                                                        className="input input--sm font-mono w-full"
+                                                    />
+                                                </div>
+                                                <div className="md:col-span-1">
+                                                    <label className="field-label--sub">Bill / Inv #</label>
+                                                    <input
+                                                        placeholder="e.g. 1042"
+                                                        value={line.vendor_invoice_no}
+                                                        onChange={(e) => updateLine(idx, { vendor_invoice_no: e.target.value })}
+                                                        className="input input--sm font-mono w-full"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                                                <div className="md:col-span-3">
+                                                    <label className="field-label--sub">Item / Expense Description *</label>
+                                                    <input
+                                                        required
+                                                        placeholder="e.g. Domain registration"
+                                                        value={line.description}
+                                                        onChange={(e) => updateLine(idx, { description: e.target.value })}
+                                                        className="input input--sm w-full"
+                                                    />
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Invoice Type</label>
+                                                    <select
+                                                        value={line.invoice_type}
+                                                        onChange={(e) => {
+                                                            const invType = e.target.value as ClaimLineForm['invoice_type'];
+                                                            updateLine(idx, {
+                                                                invoice_type: invType,
+                                                                vat_claimability: invType === 'full_tax_invoice' ? 'full' : 'none',
+                                                                tax_rate_id:
+                                                                    invType === 'pan_bill' || invType === 'no_bill'
+                                                                        ? ''
+                                                                        : line.tax_rate_id,
+                                                            });
+                                                        }}
+                                                        className="select select--sm w-full"
+                                                    >
+                                                        <option value="full_tax_invoice">Full Tax Invoice (VAT)</option>
+                                                        <option value="abbreviated_tax_invoice">Abbreviated Inv (&le;10k, No ITC)</option>
+                                                        <option value="pan_bill">PAN Bill (No VAT)</option>
+                                                        <option value="no_bill">No Bill / Receipt</option>
+                                                    </select>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Paid Via</label>
+                                                    <select
+                                                        value={line.payment_method_by_claimant}
+                                                        onChange={(e) =>
+                                                            updateLine(idx, {
+                                                                payment_method_by_claimant: e.target
+                                                                    .value as ClaimLineForm['payment_method_by_claimant'],
+                                                            })
+                                                        }
+                                                        className="select select--sm w-full"
+                                                    >
+                                                        <option value="bank_transfer">Bank / ConnectIPS</option>
+                                                        <option value="card_wallet">Card / eSewa / Khalti</option>
+                                                        <option value="cheque">Cheque</option>
+                                                        <option value="cash">Cash (&le;25k limit)</option>
+                                                    </select>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <label className="field-label--sub">Subtotal (NPR) *</label>
+                                                    <input
+                                                        required
+                                                        type="number"
+                                                        step="0.01"
+                                                        min="0.01"
+                                                        placeholder="0.00"
+                                                        value={line.subtotal_npr}
+                                                        onChange={(e) => updateLine(idx, { subtotal_npr: e.target.value })}
+                                                        className="input input--sm text-right font-mono w-full"
+                                                    />
+                                                </div>
+                                                <div className="md:col-span-1">
+                                                    <label className="field-label--sub">VAT</label>
+                                                    <select
+                                                        disabled={line.invoice_type === 'pan_bill' || line.invoice_type === 'no_bill'}
+                                                        value={line.tax_rate_id}
+                                                        onChange={(e) => updateLine(idx, { tax_rate_id: e.target.value })}
+                                                        className="select select--sm w-full"
+                                                    >
+                                                        <option value="">0%</option>
+                                                        {taxRates.map((tr) => (
+                                                            <option key={tr.id} value={tr.id}>
+                                                                {tr.name} ({tr.rate}%)
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div className="md:col-span-2 flex items-end gap-1">
+                                                    <div className="flex-1">
+                                                        <label className="field-label--sub">Vendor TDS</label>
+                                                        <select
+                                                            value={line.tds_category_id}
+                                                            onChange={(e) => updateLine(idx, { tds_category_id: e.target.value })}
+                                                            className="select select--sm w-full"
+                                                            title="Vendor TDS (Sec 88/89) if claimant paid a service/contract vendor"
+                                                        >
+                                                            <option value="">No TDS</option>
+                                                            {tdsList.map((t) => (
+                                                                <option key={t.id} value={t.id}>
+                                                                    {t.code} ({t.rate}%)
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
                                                     {lines.length > 1 && (
                                                         <button
                                                             type="button"
@@ -741,12 +819,15 @@ export function ReimbursementsPage() {
                                 </button>
                             </div>
 
-                            <input
-                                placeholder="Additional audit notes / trip reference (optional)"
-                                value={notes}
-                                onChange={(e) => setNotes(e.target.value)}
-                                className="input w-full"
-                            />
+                            <div>
+                                <label className="field-label">Audit Notes / Trip Reference (Optional)</label>
+                                <input
+                                    placeholder="e.g. Claimed under VAT 1-year rule or trip reference"
+                                    value={notes}
+                                    onChange={(e) => setNotes(e.target.value)}
+                                    className="input w-full"
+                                />
+                            </div>
 
                             <div className="flex flex-wrap gap-2">
                                 <button type="submit" className="btn">
@@ -789,62 +870,83 @@ export function ReimbursementsPage() {
                                 </button>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-start">
-                                <select
-                                    required
-                                    value={settleBankId}
-                                    onChange={(e) => setSettleBankId(e.target.value)}
-                                    className="select"
-                                >
-                                    <option value="">Select NPR Bank / Cash</option>
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            {b.account_name} {b.is_cash ? '(Cash)' : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                                <DualDateInput
-                                    required
-                                    value={settleDate}
-                                    onChange={setSettleDate}
-                                    ariaLabel="Settlement date"
-                                />
-                                <select
-                                    value={settleMethod}
-                                    onChange={(e) => setSettleMethod(e.target.value as typeof settleMethod)}
-                                    className="select"
-                                >
-                                    <option value="bank_transfer">Bank Transfer</option>
-                                    <option value="connectips">ConnectIPS</option>
-                                    <option value="cheque">Account-Payee Cheque</option>
-                                    <option value="cash">Cash</option>
-                                </select>
-                                <input
-                                    placeholder="Cheque / Txn Ref #"
-                                    value={settleRef}
-                                    onChange={(e) => setSettleRef(e.target.value)}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    required
-                                    type="number"
-                                    step="0.01"
-                                    min="0.01"
-                                    value={settleAmount}
-                                    onChange={(e) => setSettleAmount(e.target.value)}
-                                    className="input text-right font-mono"
-                                />
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                                <div className="md:col-span-3">
+                                    <label className="field-label">NPR Bank / Cash Account *</label>
+                                    <select
+                                        required
+                                        value={settleBankId}
+                                        onChange={(e) => setSettleBankId(e.target.value)}
+                                        className="select w-full"
+                                    >
+                                        <option value="">Select NPR Bank / Cash</option>
+                                        {banks.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                                {b.account_name} {b.is_cash ? '(Cash)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="md:col-span-3">
+                                    <label className="field-label">Settlement Date (BS / AD) *</label>
+                                    <DualDateInput
+                                        required
+                                        value={settleDate}
+                                        onChange={setSettleDate}
+                                        ariaLabel="Settlement date"
+                                    />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="field-label">Payment Method</label>
+                                    <select
+                                        value={settleMethod}
+                                        onChange={(e) => setSettleMethod(e.target.value as typeof settleMethod)}
+                                        className="select w-full"
+                                    >
+                                        <option value="bank_transfer">Bank Transfer</option>
+                                        <option value="connectips">ConnectIPS</option>
+                                        <option value="cheque">Account-Payee Cheque</option>
+                                        <option value="cash">Cash</option>
+                                    </select>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="field-label">Cheque / Txn Ref #</label>
+                                    <input
+                                        placeholder="e.g. CHQ-401"
+                                        value={settleRef}
+                                        onChange={(e) => setSettleRef(e.target.value)}
+                                        className="input font-mono w-full"
+                                    />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="field-label">Amount (NPR) *</label>
+                                    <input
+                                        required
+                                        type="number"
+                                        step="0.01"
+                                        min="0.01"
+                                        placeholder="0.00"
+                                        value={settleAmount}
+                                        onChange={(e) => setSettleAmount(e.target.value)}
+                                        className="input text-right font-mono w-full"
+                                    />
+                                </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <input
-                                    placeholder="Settlement remarks (optional)"
-                                    value={settleNotes}
-                                    onChange={(e) => setSettleNotes(e.target.value)}
-                                    className="input flex-1"
-                                />
-                                <button type="submit" className="btn btn--primary">
-                                    Post Settlement
-                                </button>
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                <div className="md:col-span-9">
+                                    <label className="field-label">Settlement Remarks (Optional)</label>
+                                    <input
+                                        placeholder="e.g. Reimbursed via bank transfer"
+                                        value={settleNotes}
+                                        onChange={(e) => setSettleNotes(e.target.value)}
+                                        className="input w-full"
+                                    />
+                                </div>
+                                <div className="md:col-span-3">
+                                    <button type="submit" className="btn btn--primary w-full">
+                                        Post Settlement
+                                    </button>
+                                </div>
                             </div>
                         </form>
                     )}
@@ -871,83 +973,86 @@ export function ReimbursementsPage() {
                                         <th className="r">Net Payable</th>
                                         <th className="r">Settled</th>
                                         <th>IRD Compliance</th>
-                                        <th>Status</th>
                                         <th>Docs</th>
                                         <th className="r">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {filteredClaims.map((c) => {
-                                        const isExpanded = expandedClaimId === c.id;
                                         const remaining =
                                             Number(c.net_reimbursable_npr) - Number(c.settled_amount_npr);
                                         return (
-                                            <React.Fragment key={c.id}>
-                                                <tr>
-                                                    <td className="m-main font-mono font-semibold">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setExpandedClaimId(isExpanded ? null : c.id)
-                                                            }
-                                                            className="hover:underline text-left"
-                                                        >
-                                                            {c.claim_number}
-                                                        </button>
-                                                        <div className="text-xs font-sans font-normal text-[var(--muted)]">
-                                                            {c.title}
+                                            <tr key={c.id}>
+                                                <td className="m-main font-mono font-semibold">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedClaimId(c.id)}
+                                                        className="hover:underline text-left"
+                                                    >
+                                                        {c.claim_number}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedClaimId(c.id)}
+                                                        className="block text-left text-xs font-sans font-normal text-[var(--muted)] hover:text-[var(--ink)] hover:underline mt-0.5"
+                                                    >
+                                                        {c.title}
+                                                    </button>
+                                                    <div className="mt-1">
+                                                        <span className={`${statusBadge(c.status)} !text-[10px] !px-1.5 !py-0.5 leading-none`}>
+                                                            {c.status}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    <div className="font-medium">{c.claimant_name}</div>
+                                                    {c.director_fund_source && (
+                                                        <div className="text-[11px] text-[var(--muted)]">
+                                                            {c.director_fund_source.replace(/_/g, ' ')}
                                                         </div>
-                                                    </td>
-                                                    <td>
-                                                        <div className="font-medium">{c.claimant_name}</div>
-                                                        {c.director_fund_source && (
-                                                            <div className="text-[11px] text-[var(--muted)]">
-                                                                {c.director_fund_source.replace(/_/g, ' ')}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td className="hide-sm muted">
-                                                        {c.claim_date} ({c.bs_date})
-                                                    </td>
-                                                    <td className="r font-mono">
-                                                        {formatMoney(c.claimable_vat_amount_npr)}
-                                                    </td>
-                                                    <td className="r m-end bold font-mono">
-                                                        {formatMoney(c.net_reimbursable_npr)}
-                                                    </td>
-                                                    <td className="r font-mono">
-                                                        {formatMoney(c.settled_amount_npr)}
-                                                    </td>
-                                                    <td>
-                                                        {c.has_ird_warnings ? (
-                                                            <span className="pill pill--warn inline-flex items-center gap-1">
-                                                                <ShieldAlert className="w-3 h-3" />
-                                                                {c.ird_compliance_summary?.warning_count ?? 1} Flag(s)
-                                                            </span>
-                                                        ) : (
-                                                            <span className="pill pill--good inline-flex items-center gap-1">
-                                                                <CheckCircle2 className="w-3 h-3" /> Clean
-                                                            </span>
-                                                        )}
-                                                    </td>
-                                                    <td className="m-tag">
-                                                        <span className={statusBadge(c.status)}>{c.status}</span>
-                                                    </td>
-                                                    <td>
-                                                        <AttachmentCell
-                                                            entityType="expense_claim"
-                                                            entityId={c.id}
-                                                            attachments={c.attachments}
-                                                            canUpload={canCreate}
-                                                            onUploaded={load}
-                                                        />
-                                                    </td>
-                                                    <td className="r m-act space-x-1">
+                                                    )}
+                                                </td>
+                                                <td className="hide-sm muted text-xs font-mono whitespace-nowrap">
+                                                    <div>AD: {c.claim_date}</div>
+                                                    <div>BS: {c.bs_date}</div>
+                                                </td>
+                                                <td className="r font-mono">
+                                                    {formatMoney(c.claimable_vat_amount_npr)}
+                                                </td>
+                                                <td className="r m-end bold font-mono">
+                                                    {formatMoney(c.net_reimbursable_npr)}
+                                                </td>
+                                                <td className="r font-mono">
+                                                    {formatMoney(c.settled_amount_npr)}
+                                                </td>
+                                                <td>
+                                                    {c.has_ird_warnings ? (
+                                                        <span className="pill pill--warn inline-flex items-center gap-1">
+                                                            <ShieldAlert className="w-3 h-3" />
+                                                            {c.ird_compliance_summary?.warning_count ?? 1} Flag(s)
+                                                        </span>
+                                                    ) : (
+                                                        <span className="pill pill--good inline-flex items-center gap-1">
+                                                            <CheckCircle2 className="w-3 h-3" /> Clean
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td>
+                                                    <AttachmentCell
+                                                        entityType="expense_claim"
+                                                        entityId={c.id}
+                                                        attachments={c.attachments}
+                                                        canUpload={canCreate}
+                                                        onUploaded={load}
+                                                    />
+                                                </td>
+                                                <td className="r m-act">
+                                                    <div className="flex flex-col items-end gap-1">
                                                         {c.status === 'draft' && canApprove && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => approveClaim(c)}
-                                                                className="btn btn--sm btn--primary"
+                                                                className="btn btn--sm btn--primary !px-2 !py-0.5 !text-[11px] !min-h-0 leading-tight min-w-[58px] justify-center"
                                                             >
                                                                 Approve
                                                             </button>
@@ -958,7 +1063,7 @@ export function ReimbursementsPage() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => openSettlementForm(c)}
-                                                                    className="btn btn--sm btn--dark"
+                                                                    className="btn btn--sm btn--dark !px-2 !py-0.5 !text-[11px] !min-h-0 leading-tight min-w-[58px] justify-center"
                                                                 >
                                                                     Settle
                                                                 </button>
@@ -969,77 +1074,19 @@ export function ReimbursementsPage() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => reverseClaim(c)}
-                                                                    className="btn btn--sm btn--danger"
+                                                                    className="btn btn--sm btn--danger !px-2 !py-0.5 !text-[11px] !min-h-0 leading-tight min-w-[58px] justify-center"
                                                                 >
                                                                     Reverse
                                                                 </button>
                                                             )}
-                                                    </td>
-                                                </tr>
-                                                {isExpanded && (
-                                                    <tr>
-                                                        <td colSpan={10} style={{ background: 'var(--card-2)' }}>
-                                                            <div className="p-3 space-y-2 text-xs">
-                                                                <div className="font-semibold">
-                                                                    Expense Lines &amp; IRD Audit Breakdown
-                                                                    {c.journal_entry ? ` · GL: ${c.journal_entry.entry_number}` : ''}
-                                                                </div>
-                                                                {c.items.map((it) => (
-                                                                    <div
-                                                                        key={it.id}
-                                                                        className="p-2 rounded-lg flex flex-wrap justify-between gap-2"
-                                                                        style={{ background: 'var(--card)' }}
-                                                                    >
-                                                                        <div>
-                                                                            <div className="font-semibold">
-                                                                                {it.description} — {it.vendor_name}{' '}
-                                                                                {it.vendor_pan ? `(PAN ${it.vendor_pan})` : '(No PAN)'}
-                                                                            </div>
-                                                                            <div className="text-[var(--muted)]">
-                                                                                {it.expense_date} ({it.bs_date}) ·{' '}
-                                                                                {it.expense_account?.code} {it.expense_account?.name} ·{' '}
-                                                                                {it.invoice_type.replace(/_/g, ' ')} · Paid via{' '}
-                                                                                {it.payment_method_by_claimant.replace(/_/g, ' ')}
-                                                                            </div>
-                                                                            {it.ird_flags &&
-                                                                                it.ird_flags.map((f, fi) => (
-                                                                                    <div
-                                                                                        key={fi}
-                                                                                        className={`mt-1 font-semibold ${
-                                                                                            f.severity === 'error'
-                                                                                                ? 'text-rose-600'
-                                                                                                : 'text-amber-600'
-                                                                                        }`}
-                                                                                    >
-                                                                                        [{f.code}] {f.message}
-                                                                                    </div>
-                                                                                ))}
-                                                                        </div>
-                                                                        <div className="text-right font-mono">
-                                                                            <div>Subtotal: {formatMoney(it.subtotal_npr)}</div>
-                                                                            <div>
-                                                                                VAT: {formatMoney(it.vat_amount_npr)} (Claimable:{' '}
-                                                                                {formatMoney(it.claimable_vat_npr)})
-                                                                            </div>
-                                                                            {Number(it.tds_amount_npr) > 0 && (
-                                                                                <div>TDS Withheld: {formatMoney(it.tds_amount_npr)}</div>
-                                                                            )}
-                                                                            <div className="font-bold">
-                                                                                Net Payable: {formatMoney(it.net_reimbursable_npr)}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                )}
-                                            </React.Fragment>
+                                                    </div>
+                                                </td>
+                                            </tr>
                                         );
                                     })}
                                     {filteredClaims.length === 0 && (
                                         <tr>
-                                            <td colSpan={10} className="text-center py-6 muted">
+                                            <td colSpan={9} className="text-center py-6 muted">
                                                 No records yet.
                                             </td>
                                         </tr>
@@ -1081,8 +1128,9 @@ export function ReimbursementsPage() {
                                             <td className="m-main font-mono font-semibold">{s.settlement_number}</td>
                                             <td className="font-mono">{c.claim_number}</td>
                                             <td>{c.claimant_name}</td>
-                                            <td className="hide-sm muted">
-                                                {s.settlement_date} ({s.bs_date})
+                                            <td className="hide-sm muted text-xs font-mono whitespace-nowrap">
+                                                <div>AD: {s.settlement_date}</div>
+                                                <div>BS: {s.bs_date}</div>
                                             </td>
                                             <td>{s.bank_account?.account_name ?? '—'}</td>
                                             <td className="muted">
@@ -1099,7 +1147,7 @@ export function ReimbursementsPage() {
                                                     <button
                                                         type="button"
                                                         onClick={() => reverseSettlement(s.id, s.settlement_number)}
-                                                        className="btn btn--sm btn--danger"
+                                                        className="btn btn--sm btn--danger !px-2 !py-0.5 !text-[11px] !min-h-0 leading-tight"
                                                     >
                                                         Reverse
                                                     </button>
@@ -1119,6 +1167,256 @@ export function ReimbursementsPage() {
                         </table>
                     </div>
                 </section>
+            )}
+
+            {selectedClaim && (
+                <>
+                    <div ref={scrimRef} className="scrim" onClick={closeDrawer} />
+                    <aside ref={drawerRef} className="drawer" role="dialog" aria-label="Claim details">
+                        <div className="px-6 py-5 border-b flex items-start justify-between gap-3" style={{ borderColor: 'var(--line)' }}>
+                            <div className="min-w-0">
+                                <div className="section-label">
+                                    {selectedClaim.claim_type === 'director_personal_payment'
+                                        ? 'Director Personal Payment'
+                                        : 'Employee Reimbursement'}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                    <h2 className="text-[22px] font-bold tracking-[-0.02em] font-mono">
+                                        {selectedClaim.claim_number}
+                                    </h2>
+                                    <span className={`${statusBadge(selectedClaim.status)} !text-[10px] !px-2 !py-0.5`}>
+                                        {selectedClaim.status}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-[var(--muted)] mt-1">{selectedClaim.title}</p>
+                            </div>
+                            <button type="button" onClick={closeDrawer} className="ibtn ibtn--sm shrink-0">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                            <div className="drawer-item card" style={{ background: 'var(--card-2)' }}>
+                                <div className="section-label">Net Payable to {selectedClaim.claimant_name}</div>
+                                <div className="hero-fig mt-1">{formatMoney(selectedClaim.net_reimbursable_npr)}</div>
+                                <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t text-xs" style={{ borderColor: 'var(--line)' }}>
+                                    <div>
+                                        <div className="text-[var(--muted)]">Claimable VAT</div>
+                                        <div className="font-mono font-semibold">{formatMoney(selectedClaim.claimable_vat_amount_npr)}</div>
+                                    </div>
+                                    <div>
+                                        <div className="text-[var(--muted)]">Settled</div>
+                                        <div className="font-mono font-semibold">{formatMoney(selectedClaim.settled_amount_npr)}</div>
+                                    </div>
+                                    <div>
+                                        <div className="text-[var(--muted)]">Remaining</div>
+                                        <div className="font-mono font-semibold">
+                                            {formatMoney(Number(selectedClaim.net_reimbursable_npr) - Number(selectedClaim.settled_amount_npr))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="drawer-item divide-y text-[13px]" style={{ borderColor: 'var(--line)' }}>
+                                <div className="py-2 flex justify-between gap-4">
+                                    <span className="text-[var(--muted)]">Claimant</span>
+                                    <span className="font-semibold text-right">
+                                        {selectedClaim.claimant_name}
+                                        {selectedClaim.claimant_pan ? ` (PAN ${selectedClaim.claimant_pan})` : ''}
+                                    </span>
+                                </div>
+                                <div className="py-2 flex justify-between gap-4">
+                                    <span className="text-[var(--muted)]">Date (AD / BS)</span>
+                                    <span className="font-mono font-semibold text-right">
+                                        AD: {selectedClaim.claim_date} · BS: {selectedClaim.bs_date}
+                                    </span>
+                                </div>
+                                <div className="py-2 flex justify-between gap-4">
+                                    <span className="text-[var(--muted)]">VAT Period</span>
+                                    <span className="font-mono font-semibold">{selectedClaim.vat_period}</span>
+                                </div>
+                                {selectedClaim.director_fund_source && (
+                                    <div className="py-2 flex justify-between gap-4">
+                                        <span className="text-[var(--muted)]">Funding Source</span>
+                                        <span className="font-semibold capitalize">
+                                            {selectedClaim.director_fund_source.replace(/_/g, ' ')}
+                                            {selectedClaim.director_payment_ref ? ` · ${selectedClaim.director_payment_ref}` : ''}
+                                        </span>
+                                    </div>
+                                )}
+                                <div className="py-2 flex justify-between gap-4">
+                                    <span className="text-[var(--muted)]">GL Journal Entry</span>
+                                    <span className="font-mono font-semibold">
+                                        {selectedClaim.journal_entry?.entry_number ?? 'Not posted (Draft)'}
+                                    </span>
+                                </div>
+                                {Number(selectedClaim.non_claimable_vat_amount_npr) > 0 && (
+                                    <div className="py-2 flex justify-between gap-4">
+                                        <span className="text-[var(--muted)]">Non-Claimable VAT</span>
+                                        <span className="font-mono font-semibold">
+                                            {formatMoney(selectedClaim.non_claimable_vat_amount_npr)}
+                                        </span>
+                                    </div>
+                                )}
+                                {Number(selectedClaim.tds_amount_npr) > 0 && (
+                                    <div className="py-2 flex justify-between gap-4">
+                                        <span className="text-[var(--muted)]">TDS Withheld</span>
+                                        <span className="font-mono font-semibold">{formatMoney(selectedClaim.tds_amount_npr)}</span>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="drawer-item space-y-2.5">
+                                <div className="section-label">Expense Lines &amp; IRD Audit Breakdown ({selectedClaim.items.length})</div>
+                                {selectedClaim.items.map((it) => (
+                                    <div
+                                        key={it.id}
+                                        className="p-3.5 rounded-lg border space-y-2 text-xs"
+                                        style={{ background: 'var(--card-2)', borderColor: 'var(--line)' }}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div>
+                                                <div className="font-semibold text-[13px]">{it.description}</div>
+                                                <div className="text-[var(--muted)] mt-0.5">
+                                                    {it.vendor_name} · {it.vendor_pan ? `PAN ${it.vendor_pan}` : 'No PAN'}
+                                                    {it.vendor_invoice_no ? ` · Inv #${it.vendor_invoice_no}` : ''}
+                                                </div>
+                                            </div>
+                                            <span className={it.is_tax_deductible ? 'pill pill--good' : 'pill pill--warn'}>
+                                                {it.is_tax_deductible ? 'Tax Deductible' : 'Sec 21 Add-Back'}
+                                            </span>
+                                        </div>
+
+                                        <div className="text-[11px] text-[var(--muted)] flex flex-wrap gap-x-2 gap-y-0.5">
+                                            <span>AD: {it.expense_date} (BS: {it.bs_date})</span>
+                                            <span>·</span>
+                                            <span>{it.expense_account?.code} {it.expense_account?.name}</span>
+                                            <span>·</span>
+                                            <span className="capitalize">{it.invoice_type.replace(/_/g, ' ')}</span>
+                                            <span>·</span>
+                                            <span className="capitalize">Paid via {it.payment_method_by_claimant.replace(/_/g, ' ')}</span>
+                                        </div>
+
+                                        {it.ird_flags && it.ird_flags.length > 0 && (
+                                            <div className="space-y-1 pt-1">
+                                                {it.ird_flags.map((f, fi) => (
+                                                    <div
+                                                        key={fi}
+                                                        className={`p-2 rounded text-[11px] font-medium ${
+                                                            f.severity === 'error'
+                                                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                                        }`}
+                                                    >
+                                                        <strong>[{f.code}]</strong> {f.message}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t font-mono" style={{ borderColor: 'var(--line)' }}>
+                                            <div>
+                                                <div className="text-[10px] font-sans text-[var(--muted)]">Subtotal</div>
+                                                <div>{formatMoney(it.subtotal_npr)}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[10px] font-sans text-[var(--muted)]">VAT (Claimable)</div>
+                                                <div>
+                                                    {formatMoney(it.vat_amount_npr)} ({formatMoney(it.claimable_vat_npr)})
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[10px] font-sans text-[var(--muted)]">TDS</div>
+                                                <div>{formatMoney(it.tds_amount_npr)}</div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[10px] font-sans text-[var(--muted)]">Net Payable</div>
+                                                <div className="font-bold">{formatMoney(it.net_reimbursable_npr)}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {selectedClaim.settlements.length > 0 && (
+                                <div className="drawer-item space-y-2">
+                                    <div className="section-label">Settlements ({selectedClaim.settlements.length})</div>
+                                    {selectedClaim.settlements.map((s) => (
+                                        <div
+                                            key={s.id}
+                                            className="p-2.5 rounded-lg border flex items-center justify-between gap-2 text-xs"
+                                            style={{ background: 'var(--card-2)', borderColor: 'var(--line)' }}
+                                        >
+                                            <div>
+                                                <div className="font-mono font-semibold">{s.settlement_number}</div>
+                                                <div className="text-[var(--muted)]">
+                                                    AD: {s.settlement_date} (BS: {s.bs_date}) · {s.bank_account?.account_name ?? '—'}
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <div className="font-mono font-bold">{formatMoney(s.amount_npr)}</div>
+                                                <span className={s.status === 'posted' ? 'pill pill--good' : 'pill pill--bad'}>
+                                                    {s.status}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <div className="drawer-item space-y-2">
+                                <div className="section-label">Supporting Documents</div>
+                                <AttachmentCell
+                                    entityType="expense_claim"
+                                    entityId={selectedClaim.id}
+                                    attachments={selectedClaim.attachments}
+                                    canUpload={canCreate}
+                                    onUploaded={load}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="px-6 py-4 border-t flex flex-wrap items-center justify-end gap-2" style={{ borderColor: 'var(--line)' }}>
+                            {selectedClaim.status === 'draft' && canApprove && (
+                                <button
+                                    type="button"
+                                    onClick={() => approveClaim(selectedClaim)}
+                                    className="btn btn--sm btn--primary"
+                                >
+                                    Approve &amp; Post
+                                </button>
+                            )}
+                            {(selectedClaim.status === 'approved' || selectedClaim.status === 'partially_settled') &&
+                                canPay &&
+                                Number(selectedClaim.net_reimbursable_npr) - Number(selectedClaim.settled_amount_npr) > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            openSettlementForm(selectedClaim);
+                                            closeDrawer();
+                                        }}
+                                        className="btn btn--sm btn--dark"
+                                    >
+                                        Settle Balance
+                                    </button>
+                                )}
+                            {selectedClaim.status === 'approved' &&
+                                Number(selectedClaim.settled_amount_npr) === 0 &&
+                                canApprove && (
+                                    <button
+                                        type="button"
+                                        onClick={() => reverseClaim(selectedClaim)}
+                                        className="btn btn--sm btn--danger"
+                                    >
+                                        Reverse Claim
+                                    </button>
+                                )}
+                            <button type="button" onClick={closeDrawer} className="btn btn--sm">
+                                Close
+                            </button>
+                        </div>
+                    </aside>
+                </>
             )}
         </div>
     );

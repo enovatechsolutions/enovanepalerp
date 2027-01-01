@@ -158,80 +158,99 @@ export function AttendancePage() {
                         <h2>Log Daily Attendance / Timesheet</h2>
                         <p>Select employee and active contract; overtime (1.5x) and hourly contracts compute from approved logs.</p>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-                        <select
-                            required
-                            value={form.employee_id}
-                            onChange={(e) => {
-                                const empId = e.target.value;
-                                const firstCon = contracts.find((c) => String(c.employee_id) === empId && c.status === 'active');
-                                setForm({
-                                    ...form,
-                                    employee_id: empId,
-                                    employment_contract_id: firstCon ? String(firstCon.id) : '',
-                                });
-                            }}
-                            className="select"
-                        >
-                            <option value="">Employee *</option>
-                            {employees.map((emp) => (
-                                <option key={emp.id} value={emp.id}>
-                                    {emp.employee_code} — {emp.full_name}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            required
-                            value={form.employment_contract_id}
-                            onChange={(e) => setForm({ ...form, employment_contract_id: e.target.value })}
-                            className="select"
-                        >
-                            <option value="">Contract *</option>
-                            {employeeContracts.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.contract_number} ({Number(c.working_hours_per_week)}h/wk)
-                                </option>
-                            ))}
-                        </select>
+                    <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-start">
                         <div>
+                            <label className="field-label">Employee *</label>
+                            <select
+                                required
+                                value={form.employee_id}
+                                onChange={(e) => {
+                                    const empId = e.target.value;
+                                    const firstCon = contracts.find((c) => String(c.employee_id) === empId && c.status === 'active');
+                                    setForm({
+                                        ...form,
+                                        employee_id: empId,
+                                        employment_contract_id: firstCon ? String(firstCon.id) : '',
+                                    });
+                                }}
+                                className="select"
+                            >
+                                <option value="">Select employee...</option>
+                                {employees.map((emp) => (
+                                    <option key={emp.id} value={emp.id}>
+                                        {emp.employee_code} — {emp.full_name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="field-label">Employment Contract *</label>
+                            <select
+                                required
+                                value={form.employment_contract_id}
+                                onChange={(e) => setForm({ ...form, employment_contract_id: e.target.value })}
+                                className="select"
+                            >
+                                <option value="">Select contract...</option>
+                                {employeeContracts.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.contract_number} ({Number(c.working_hours_per_week)}h/wk)
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="field-label">Work Date *</label>
                             <DualDateInput value={form.work_date} onChange={(v) => setForm({ ...form, work_date: v })} />
                         </div>
-                        <input
-                            type="number"
-                            step="0.25"
-                            placeholder="Regular Hours"
-                            value={form.hours_worked}
-                            onChange={(e) => setForm({ ...form, hours_worked: e.target.value })}
-                            className="input font-mono"
-                        />
-                        <input
-                            type="number"
-                            step="0.25"
-                            placeholder="Overtime Hours"
-                            value={form.overtime_hours}
-                            onChange={(e) => setForm({ ...form, overtime_hours: e.target.value })}
-                            className="input font-mono"
-                        />
-                        <select
-                            value={form.status}
-                            onChange={(e) => setForm({ ...form, status: e.target.value })}
-                            className="select"
-                        >
-                            <option value="present">Present</option>
-                            <option value="leave_annual">Approved Annual Leave</option>
-                            <option value="leave_sick">Approved Sick Leave</option>
-                            <option value="leave_unpaid">Unpaid Leave</option>
-                            <option value="absent">Absent</option>
-                            <option value="holiday">Public Holiday</option>
-                        </select>
+                        <div>
+                            <label className="field-label">Regular Hours</label>
+                            <input
+                                type="number"
+                                step="0.25"
+                                placeholder="e.g. 8.00"
+                                value={form.hours_worked}
+                                onChange={(e) => setForm({ ...form, hours_worked: e.target.value })}
+                                className="input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label">Overtime Hours</label>
+                            <input
+                                type="number"
+                                step="0.25"
+                                placeholder="e.g. 0.00"
+                                value={form.overtime_hours}
+                                onChange={(e) => setForm({ ...form, overtime_hours: e.target.value })}
+                                className="input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="field-label">Attendance Status</label>
+                            <select
+                                value={form.status}
+                                onChange={(e) => setForm({ ...form, status: e.target.value })}
+                                className="select"
+                            >
+                                <option value="present">Present</option>
+                                <option value="leave_annual">Approved Annual Leave</option>
+                                <option value="leave_sick">Approved Sick Leave</option>
+                                <option value="leave_unpaid">Unpaid Leave</option>
+                                <option value="absent">Absent</option>
+                                <option value="holiday">Public Holiday</option>
+                            </select>
+                        </div>
                     </div>
-                    <div className="flex flex-wrap gap-3">
-                        <input
-                            placeholder="Task notes / deliverables under manager supervision"
-                            value={form.task_notes}
-                            onChange={(e) => setForm({ ...form, task_notes: e.target.value })}
-                            className="input flex-1 min-w-[240px]"
-                        />
+                    <div className="flex flex-wrap items-end gap-3">
+                        <div className="flex-1 min-w-[240px]">
+                            <label className="field-label">Task Notes / Deliverables</label>
+                            <input
+                                placeholder="Task notes / deliverables under manager supervision"
+                                value={form.task_notes}
+                                onChange={(e) => setForm({ ...form, task_notes: e.target.value })}
+                                className="input"
+                            />
+                        </div>
                         <button type="submit" className="btn btn--primary">
                             <Clock className="w-4 h-4" /> Save Entry
                         </button>
@@ -239,22 +258,28 @@ export function AttendancePage() {
                 </form>
             )}
 
-            <div className="card flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="flex flex-wrap gap-2">
-                    <select value={filterEmp} onChange={(e) => setFilterEmp(e.target.value)} className="select w-auto">
-                        <option value="">All Employees</option>
-                        {employees.map((e) => (
-                            <option key={e.id} value={e.id}>
-                                {e.full_name}
-                            </option>
-                        ))}
-                    </select>
-                    <input
-                        placeholder="Filter BS Period (e.g. 2083-04)"
-                        value={filterPeriod}
-                        onChange={(e) => setFilterPeriod(e.target.value)}
-                        className="input w-48 font-mono"
-                    />
+            <div className="card flex flex-wrap items-end justify-between gap-3 py-3">
+                <div className="flex flex-wrap items-end gap-3">
+                    <div>
+                        <label className="field-label--sub">Filter by Employee</label>
+                        <select value={filterEmp} onChange={(e) => setFilterEmp(e.target.value)} className="select w-auto min-w-[180px]">
+                            <option value="">All Employees</option>
+                            {employees.map((e) => (
+                                <option key={e.id} value={e.id}>
+                                    {e.full_name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="field-label--sub">Filter by BS Period</label>
+                        <input
+                            placeholder="e.g. 2083-04"
+                            value={filterPeriod}
+                            onChange={(e) => setFilterPeriod(e.target.value)}
+                            className="input w-48 font-mono"
+                        />
+                    </div>
                 </div>
                 {canManage && selectedIds.length > 0 && (
                     <div className="flex gap-2">

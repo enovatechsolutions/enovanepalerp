@@ -332,78 +332,94 @@ export function PayrollPage() {
                                 <h2>Generate Monthly Payroll Run</h2>
                                 <p>Calculates salary, 1.5x OT from approved attendance, SSF/PF, and FY-configured annualized income tax for all active contracts.</p>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                                <select
-                                    required
-                                    value={runForm.fiscal_period_id}
-                                    onChange={(e) => setRunForm({ ...runForm, fiscal_period_id: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="">Select BS Month Period *</option>
-                                    {periods.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.period_code} ({p.month_name})
-                                        </option>
-                                    ))}
-                                </select>
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">Payroll Run Date</span>
-                                    <DualDateInput value={runForm.run_date} onChange={(v) => setRunForm({ ...runForm, run_date: v })} />
-                                </div>
-                                <input
-                                    placeholder="Run notes (optional)"
-                                    value={runForm.notes}
-                                    onChange={(e) => setRunForm({ ...runForm, notes: e.target.value })}
-                                    className="input"
-                                />
-                                <label className="flex items-center gap-2 text-[13px] pb-2">
-                                    <input
-                                        type="checkbox"
-                                        checked={runForm.include_festival_allowance}
-                                        onChange={(e) => setRunForm({ ...runForm, include_festival_allowance: e.target.checked })}
-                                    />
-                                    <span>Include Dashain/Festival Allowance</span>
-                                </label>
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center pt-1 border-t border-[var(--line)]">
-                                <select
-                                    value={runForm.override_employee_id}
-                                    onChange={(e) => {
-                                        const empId = e.target.value;
-                                        const match = contracts.find((c) => String(c.employee_id) === empId && c.status === 'active');
-                                        setRunForm({
-                                            ...runForm,
-                                            override_employee_id: empId,
-                                            override_employer_bears_tax: Boolean(match?.employer_bears_tax),
-                                        });
-                                    }}
-                                    className="select"
-                                >
-                                    <option value="">All Active Employees (Contract Default)</option>
-                                    {contracts
-                                        .filter((c) => c.status === 'active')
-                                        .map((c) => (
-                                            <option key={c.id} value={c.employee_id}>
-                                                Only {c.employee?.full_name} ({c.contract_number})
+                                    <label className="field-label">BS Month Period *</label>
+                                    <select
+                                        required
+                                        value={runForm.fiscal_period_id}
+                                        onChange={(e) => setRunForm({ ...runForm, fiscal_period_id: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Select BS Month Period...</option>
+                                        {periods.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.period_code} ({p.month_name})
                                             </option>
                                         ))}
-                                </select>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Optional Month Amount NPR (e.g. 19500)"
-                                    value={runForm.override_amount_npr}
-                                    onChange={(e) => setRunForm({ ...runForm, override_amount_npr: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <label className="flex items-center gap-2 text-[13px]">
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Payroll Run Date *</label>
+                                    <DualDateInput value={runForm.run_date} onChange={(v) => setRunForm({ ...runForm, run_date: v })} />
+                                </div>
+                                <div>
+                                    <label className="field-label">Run Notes</label>
                                     <input
-                                        type="checkbox"
-                                        checked={runForm.override_employer_bears_tax}
-                                        onChange={(e) => setRunForm({ ...runForm, override_employer_bears_tax: e.target.checked })}
+                                        placeholder="Optional notes for this payroll run"
+                                        value={runForm.notes}
+                                        onChange={(e) => setRunForm({ ...runForm, notes: e.target.value })}
+                                        className="input"
                                     />
-                                    <span>Company Bears Tax (Gross-Up: Net ÷ (1 - rate))</span>
-                                </label>
+                                </div>
+                                <div className="md:pt-6">
+                                    <label className="flex items-center gap-2 text-[13px] pt-2">
+                                        <input
+                                            type="checkbox"
+                                            checked={runForm.include_festival_allowance}
+                                            onChange={(e) => setRunForm({ ...runForm, include_festival_allowance: e.target.checked })}
+                                        />
+                                        <span>Include Dashain/Festival Allowance</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start pt-2 border-t border-[var(--line)]">
+                                <div>
+                                    <label className="field-label">Employee Scope / Override</label>
+                                    <select
+                                        value={runForm.override_employee_id}
+                                        onChange={(e) => {
+                                            const empId = e.target.value;
+                                            const match = contracts.find((c) => String(c.employee_id) === empId && c.status === 'active');
+                                            setRunForm({
+                                                ...runForm,
+                                                override_employee_id: empId,
+                                                override_employer_bears_tax: Boolean(match?.employer_bears_tax),
+                                            });
+                                        }}
+                                        className="select"
+                                    >
+                                        <option value="">All Active Employees (Contract Default)</option>
+                                        {contracts
+                                            .filter((c) => c.status === 'active')
+                                            .map((c) => (
+                                                <option key={c.id} value={c.employee_id}>
+                                                    Only {c.employee?.full_name} ({c.contract_number})
+                                                </option>
+                                            ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Override Month Amount (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="Optional amount, e.g. 19500"
+                                        value={runForm.override_amount_npr}
+                                        onChange={(e) => setRunForm({ ...runForm, override_amount_npr: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div className="md:pt-6">
+                                    <label className="flex items-center gap-2 text-[13px] pt-2">
+                                        <input
+                                            type="checkbox"
+                                            checked={runForm.override_employer_bears_tax}
+                                            onChange={(e) => setRunForm({ ...runForm, override_employer_bears_tax: e.target.checked })}
+                                        />
+                                        <span>Company Bears Tax (Gross-Up: Net ÷ (1 - rate))</span>
+                                    </label>
+                                </div>
                             </div>
                             <button type="submit" className="btn btn--primary">
                                 Generate Draft Payroll
@@ -560,59 +576,77 @@ export function PayrollPage() {
                                 <h2>Deposit Salary e-TDS or SSF / PF</h2>
                                 <p>Clears Employee Tax Deduction Payable (2310), SSF Payable (2320), or Gratuity/PF Payable (2330) against Bank.</p>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-                                <select
-                                    required
-                                    value={depForm.bs_period}
-                                    onChange={(e) => setDepForm({ ...depForm, bs_period: e.target.value })}
-                                    className="select"
-                                >
-                                    {fiscalYears.flatMap((fy) => fy.periods ?? []).map((p) => (
-                                        <option key={p.id} value={p.period_code}>
-                                            {p.period_code} ({p.month_name})
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={depForm.deposit_type}
-                                    onChange={(e) => setDepForm({ ...depForm, deposit_type: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="income_tax_tds">IRD Salary Tax / e-TDS (2310)</option>
-                                    <option value="ssf">SSF Contribution (2320)</option>
-                                    <option value="pf_gratuity">PF / Gratuity (2330)</option>
-                                </select>
-                                <input
-                                    required
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Amount NPR"
-                                    value={depForm.amount_npr}
-                                    onChange={(e) => setDepForm({ ...depForm, amount_npr: e.target.value })}
-                                    className="input font-mono"
-                                />
+                            <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-start">
                                 <div>
+                                    <label className="field-label">BS Period *</label>
+                                    <select
+                                        required
+                                        value={depForm.bs_period}
+                                        onChange={(e) => setDepForm({ ...depForm, bs_period: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Select BS period...</option>
+                                        {fiscalYears.flatMap((fy) => fy.periods ?? []).map((p) => (
+                                            <option key={p.id} value={p.period_code}>
+                                                {p.period_code} ({p.month_name})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Deposit Type *</label>
+                                    <select
+                                        value={depForm.deposit_type}
+                                        onChange={(e) => setDepForm({ ...depForm, deposit_type: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="income_tax_tds">IRD Salary Tax / e-TDS (2310)</option>
+                                        <option value="ssf">SSF Contribution (2320)</option>
+                                        <option value="pf_gratuity">PF / Gratuity (2330)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Deposit Amount (NPR) *</label>
+                                    <input
+                                        required
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="e.g. 5000.00"
+                                        value={depForm.amount_npr}
+                                        onChange={(e) => setDepForm({ ...depForm, amount_npr: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Deposit Date *</label>
                                     <DualDateInput value={depForm.deposit_date} onChange={(v) => setDepForm({ ...depForm, deposit_date: v })} />
                                 </div>
-                                <select
-                                    required
-                                    value={depForm.bank_account_id}
-                                    onChange={(e) => setDepForm({ ...depForm, bank_account_id: e.target.value })}
-                                    className="select"
-                                >
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            {b.account_name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <input
-                                    required
-                                    placeholder="Voucher / e-TDS Ref *"
-                                    value={depForm.voucher_or_etds_ref}
-                                    onChange={(e) => setDepForm({ ...depForm, voucher_or_etds_ref: e.target.value })}
-                                    className="input font-mono"
-                                />
+                                <div>
+                                    <label className="field-label">Bank Account *</label>
+                                    <select
+                                        required
+                                        value={depForm.bank_account_id}
+                                        onChange={(e) => setDepForm({ ...depForm, bank_account_id: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Select bank account...</option>
+                                        {banks.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                                {b.account_name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Voucher / e-TDS Ref *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. ETDS-2083-01-0012"
+                                        value={depForm.voucher_or_etds_ref}
+                                        onChange={(e) => setDepForm({ ...depForm, voucher_or_etds_ref: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
                             </div>
                             <button type="submit" className="btn btn--primary">
                                 <Landmark className="w-4 h-4" /> Post Statutory Deposit
@@ -677,44 +711,53 @@ export function PayrollPage() {
                                 <h2>Generate Contract-End Final Settlement</h2>
                                 <p>Aggregates total earned, paid, unpaid salary, deducted tax, SSF, and pro-rata festival allowance (Basic × Months / 12).</p>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-                                <select
-                                    required
-                                    value={settleForm.employment_contract_id}
-                                    onChange={(e) => setSettleForm({ ...settleForm, employment_contract_id: e.target.value })}
-                                    className="select md:col-span-2"
-                                >
-                                    <option value="">Select Contract to Settle *</option>
-                                    {contracts.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.contract_number} — {c.employee?.full_name} ({c.status})
-                                        </option>
-                                    ))}
-                                </select>
+                            <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-start">
+                                <div className="md:col-span-2">
+                                    <label className="field-label">Employment Contract *</label>
+                                    <select
+                                        required
+                                        value={settleForm.employment_contract_id}
+                                        onChange={(e) => setSettleForm({ ...settleForm, employment_contract_id: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Select contract to settle...</option>
+                                        {contracts.map((c) => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.contract_number} — {c.employee?.full_name} ({c.status})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">Settlement Date</span>
+                                    <label className="field-label">Settlement Date *</label>
                                     <DualDateInput value={settleForm.settlement_date} onChange={(v) => setSettleForm({ ...settleForm, settlement_date: v })} />
                                 </div>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Leave Encashment NPR"
-                                    value={settleForm.leave_encashment_npr}
-                                    onChange={(e) => setSettleForm({ ...settleForm, leave_encashment_npr: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <select
-                                    value={settleForm.bank_account_id}
-                                    onChange={(e) => setSettleForm({ ...settleForm, bank_account_id: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="">Accrue Only (Pay Later)</option>
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            Settle & Pay via {b.account_name}
-                                        </option>
-                                    ))}
-                                </select>
+                                <div>
+                                    <label className="field-label">Leave Encashment (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="e.g. 0.00"
+                                        value={settleForm.leave_encashment_npr}
+                                        onChange={(e) => setSettleForm({ ...settleForm, leave_encashment_npr: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Settlement Payment Mode</label>
+                                    <select
+                                        value={settleForm.bank_account_id}
+                                        onChange={(e) => setSettleForm({ ...settleForm, bank_account_id: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Accrue Only (Pay Later)</option>
+                                        {banks.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                                Settle & Pay via {b.account_name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
                             </div>
                             <label className="flex items-center gap-2 text-[13px]">
                                 <input
@@ -835,43 +878,60 @@ export function PayrollPage() {
                             </button>
                         </div>
                         <div className="space-y-3">
-                            <select
-                                required
-                                value={payForm.bank_account_id}
-                                onChange={(e) => setPayForm({ ...payForm, bank_account_id: e.target.value })}
-                                className="select"
-                            >
-                                {banks.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                        {b.account_name}
-                                    </option>
-                                ))}
-                            </select>
-                            <DualDateInput value={payForm.payment_date} onChange={(v) => setPayForm({ ...payForm, payment_date: v })} />
-                            <input
-                                required
-                                type="number"
-                                step="0.01"
-                                value={payForm.amount_npr}
-                                onChange={(e) => setPayForm({ ...payForm, amount_npr: e.target.value })}
-                                className="input font-mono"
-                            />
-                            <select
-                                value={payForm.payment_method}
-                                onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
-                                className="select"
-                            >
-                                <option value="bank_transfer">Bank Transfer</option>
-                                <option value="connectips">ConnectIPS</option>
-                                <option value="cheque">Cheque</option>
-                                <option value="cash">Cash</option>
-                            </select>
-                            <input
-                                placeholder="Bank Transfer / Cheque Ref No."
-                                value={payForm.reference_no}
-                                onChange={(e) => setPayForm({ ...payForm, reference_no: e.target.value })}
-                                className="input font-mono"
-                            />
+                            <div>
+                                <label className="field-label">Paying Bank / Cash Account *</label>
+                                <select
+                                    required
+                                    value={payForm.bank_account_id}
+                                    onChange={(e) => setPayForm({ ...payForm, bank_account_id: e.target.value })}
+                                    className="select"
+                                >
+                                    <option value="">Select paying account...</option>
+                                    {banks.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                            {b.account_name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="field-label">Payment Date *</label>
+                                <DualDateInput value={payForm.payment_date} onChange={(v) => setPayForm({ ...payForm, payment_date: v })} />
+                            </div>
+                            <div>
+                                <label className="field-label">Amount (NPR) *</label>
+                                <input
+                                    required
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="e.g. 25000.00"
+                                    value={payForm.amount_npr}
+                                    onChange={(e) => setPayForm({ ...payForm, amount_npr: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label">Payment Method *</label>
+                                <select
+                                    value={payForm.payment_method}
+                                    onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })}
+                                    className="select"
+                                >
+                                    <option value="bank_transfer">Bank Transfer</option>
+                                    <option value="connectips">ConnectIPS</option>
+                                    <option value="cheque">Cheque</option>
+                                    <option value="cash">Cash</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="field-label">Bank Transfer / Cheque Ref No.</label>
+                                <input
+                                    placeholder="e.g. IPS-998812 or CHQ-00142"
+                                    value={payForm.reference_no}
+                                    onChange={(e) => setPayForm({ ...payForm, reference_no: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
                             {(payForm.payment_method === 'cash' || banks.find((b) => String(b.id) === payForm.bank_account_id)?.is_cash) &&
                                 Number(payForm.amount_npr) > 25000 && (
                                     <div className="alert alert--warn text-[12px]">

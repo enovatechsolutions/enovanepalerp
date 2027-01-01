@@ -1019,14 +1019,17 @@ export function IrdFilingPage() {
 
             {tab === 'annex13' && annex13 && (
                 <div className="space-y-4">
-                    <div className="card flex flex-wrap items-center justify-between gap-3 no-print">
-                        <div className="text-[13px]">
+                    <div className="card flex flex-wrap items-end justify-between gap-3 no-print">
+                        <div className="text-[13px] pb-1">
                             <strong>Annual Annex 13 (अनुसूची–१३):</strong> Summarizes annual party turnover grouped by PAN for Income Tax D-03 filing.
                         </div>
-                        <select value={threshold} onChange={(e) => setThreshold(e.target.value)} className="select select--sm w-auto">
-                            <option value="100000">Highlight ≥ NPR 1,00,000 (IRD Annex 13)</option>
-                            <option value="0">Show All Parties (threshold NPR 0)</option>
-                        </select>
+                        <div>
+                            <label className="field-label--sub">Turnover Filter</label>
+                            <select value={threshold} onChange={(e) => setThreshold(e.target.value)} className="select select--sm w-auto">
+                                <option value="100000">Highlight ≥ NPR 1,00,000 (IRD Annex 13)</option>
+                                <option value="0">Show All Parties (threshold NPR 0)</option>
+                            </select>
+                        </div>
                     </div>
 
                     {(
@@ -1105,28 +1108,30 @@ export function IrdFilingPage() {
                         {canEstimate && (
                             <form onSubmit={saveEstimate} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end no-print">
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">Estimated Annual Profit (NPR)</span>
+                                    <label className="field-label">Estimated Annual Profit (NPR) *</label>
                                     <input
                                         required
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="e.g. 1200000"
                                         value={estProfit}
                                         onChange={(e) => setEstProfit(e.target.value)}
-                                        className="input font-mono"
+                                        className="input font-mono w-full"
                                     />
                                 </div>
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">Corporate Tax Rate % (e.g. 25%)</span>
+                                    <label className="field-label">Corporate Tax Rate % *</label>
                                     <input
                                         required
                                         type="number"
                                         step="0.01"
                                         min="0"
                                         max="100"
+                                        placeholder="25"
                                         value={taxRate}
                                         onChange={(e) => setTaxRate(e.target.value)}
-                                        className="input font-mono"
+                                        className="input font-mono w-full"
                                     />
                                 </div>
                                 <button type="submit" className="btn btn--primary">
@@ -1229,86 +1234,94 @@ export function IrdFilingPage() {
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
                                 <div>
-                                    <label className="label">Corporate Tax Rate (%)</label>
+                                    <label className="field-label">Corporate Tax Rate (%)</label>
                                     <input
                                         type="number"
                                         step="0.01"
+                                        placeholder="25"
                                         value={d03Form.corporate_tax_rate_percent}
                                         onChange={(e) => setD03Form({ ...d03Form, corporate_tax_rate_percent: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">IT Export Concession (% Sec 11)</label>
+                                    <label className="field-label">IT Export Concession (% Sec 11)</label>
                                     <input
                                         type="number"
                                         step="0.01"
+                                        placeholder="50"
                                         value={d03Form.it_export_concession_percent}
                                         onChange={(e) => setD03Form({ ...d03Form, it_export_concession_percent: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Brought-Forward Loss (Sec 20)</label>
+                                    <label className="field-label">Brought-Forward Loss (Sec 20)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.brought_forward_loss_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, brought_forward_loss_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Other Disallowed Exp. (Sec 21)</label>
+                                    <label className="field-label">Other Disallowed Exp. (Sec 21)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.other_disallowed_expenses_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, other_disallowed_expenses_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Tax-Exempt Income</label>
+                                    <label className="field-label">Tax-Exempt Income</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.tax_exempt_income_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, tax_exempt_income_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Pollution Control (Sec 17)</label>
+                                    <label className="field-label">Pollution Control (Sec 17)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.pollution_control_expense_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, pollution_control_expense_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">R&amp;D Expense (Sec 18)</label>
+                                    <label className="field-label">R&amp;D Expense (Sec 18)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.rd_expense_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, rd_expense_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Approved Donations (Sec 12)</label>
+                                    <label className="field-label">Approved Donations (Sec 12)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={d03Form.donation_amount_npr}
                                         onChange={(e) => setD03Form({ ...d03Form, donation_amount_npr: e.target.value })}
                                         className="input input--sm w-full font-mono text-right"
@@ -2000,36 +2013,49 @@ export function IrdFilingPage() {
                             </button>
                         </div>
                         <div className="space-y-3">
-                            <select
-                                required
-                                value={payForm.bank_account_id}
-                                onChange={(e) => setPayForm({ ...payForm, bank_account_id: e.target.value })}
-                                className="select"
-                            >
-                                {banks.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                        {b.account_name}
-                                    </option>
-                                ))}
-                            </select>
-                            <DualDateInput value={payForm.payment_date} onChange={(v) => setPayForm({ ...payForm, payment_date: v })} />
-                            <input
-                                required
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                placeholder="Amount NPR"
-                                value={payForm.amount_npr}
-                                onChange={(e) => setPayForm({ ...payForm, amount_npr: e.target.value })}
-                                className="input font-mono"
-                            />
-                            <input
-                                required
-                                placeholder="IRD Advance Tax Voucher No."
-                                value={payForm.voucher_no}
-                                onChange={(e) => setPayForm({ ...payForm, voucher_no: e.target.value })}
-                                className="input font-mono"
-                            />
+                            <div>
+                                <label className="field-label">Payment Bank / Cash Account *</label>
+                                <select
+                                    required
+                                    value={payForm.bank_account_id}
+                                    onChange={(e) => setPayForm({ ...payForm, bank_account_id: e.target.value })}
+                                    className="select w-full"
+                                >
+                                    <option value="">Select Bank Account</option>
+                                    {banks.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                            {b.account_name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="field-label">Payment Date (BS / AD) *</label>
+                                <DualDateInput value={payForm.payment_date} onChange={(v) => setPayForm({ ...payForm, payment_date: v })} />
+                            </div>
+                            <div>
+                                <label className="field-label">Amount (NPR) *</label>
+                                <input
+                                    required
+                                    type="number"
+                                    step="0.01"
+                                    min="0.01"
+                                    placeholder="e.g. 50000.00"
+                                    value={payForm.amount_npr}
+                                    onChange={(e) => setPayForm({ ...payForm, amount_npr: e.target.value })}
+                                    className="input font-mono w-full"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label">IRD Advance Tax Voucher No. *</label>
+                                <input
+                                    required
+                                    placeholder="e.g. ADV-2083-001"
+                                    value={payForm.voucher_no}
+                                    onChange={(e) => setPayForm({ ...payForm, voucher_no: e.target.value })}
+                                    className="input font-mono w-full"
+                                />
+                            </div>
                         </div>
                         <div className="flex justify-end gap-2">
                             <button type="button" onClick={() => setPayModal(null)} className="btn">

@@ -72,102 +72,133 @@ export function ItemsPage() {
                         <h2>Add Product / Service</h2>
                         <p>Map default sales/purchase pricing, ledger accounts, and input VAT claimability.</p>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                        <input
-                            required
-                            placeholder="SKU (e.g. SVC-QA)"
-                            value={form.sku}
-                            onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            required
-                            placeholder="Item / Service Name"
-                            value={form.name}
-                            onChange={(e) => setForm({ ...form, name: e.target.value })}
-                            className="input md:col-span-2"
-                        />
-                        <input
-                            required
-                            placeholder="Unit (Project/Month/Hour)"
-                            value={form.unit}
-                            onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            type="number"
-                            step="0.01"
-                            placeholder="Default Sale Price"
-                            value={form.default_sale_price}
-                            onChange={(e) => setForm({ ...form, default_sale_price: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            type="number"
-                            step="0.01"
-                            placeholder="Default Purchase Price"
-                            value={form.default_purchase_price}
-                            onChange={(e) => setForm({ ...form, default_purchase_price: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.default_vat_claimability}
-                            onChange={(e) =>
-                                setForm({
-                                    ...form,
-                                    default_vat_claimability: e.target.value,
-                                    default_claimable_ratio: e.target.value === 'none' ? '0' : e.target.value === 'partial' ? '0.4' : '1',
-                                })
-                            }
-                            className="select"
-                        >
-                            <option value="full">Input VAT: 100% Claimable</option>
-                            <option value="partial">Input VAT: Partial (e.g. 40%)</option>
-                            <option value="none">Input VAT: Non-Claimable (0%)</option>
-                        </select>
-                        <select
-                            value={form.default_sales_tax_rate_id}
-                            onChange={(e) => setForm({ ...form, default_sales_tax_rate_id: e.target.value })}
-                            className="select"
-                        >
-                            <option value="">Sales Tax Rate</option>
-                            {taxRates.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                    {t.name}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            value={form.revenue_account_id}
-                            onChange={(e) => setForm({ ...form, revenue_account_id: e.target.value })}
-                            className="select"
-                        >
-                            <option value="">Revenue Account</option>
-                            {accounts
-                                .filter((a) => a.type === 'revenue')
-                                .map((a) => (
-                                    <option key={a.id} value={a.id}>
-                                        {a.code} — {a.name}
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-3">
+                            <label className="field-label">Item SKU *</label>
+                            <input
+                                required
+                                placeholder="e.g. SVC-QA"
+                                value={form.sku}
+                                onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                                className="input font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-6">
+                            <label className="field-label">Item / Service Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. Cloud Hosting & Email Package"
+                                value={form.name}
+                                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Billing Unit *</label>
+                            <input
+                                required
+                                placeholder="e.g. Project / Month / Hour"
+                                value={form.unit}
+                                onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Default Sale Price (NPR)</label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="0.00"
+                                value={form.default_sale_price}
+                                onChange={(e) => setForm({ ...form, default_sale_price: e.target.value })}
+                                className="input font-mono text-right w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Default Purchase Price (NPR)</label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="0.00"
+                                value={form.default_purchase_price}
+                                onChange={(e) => setForm({ ...form, default_purchase_price: e.target.value })}
+                                className="input font-mono text-right w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Input VAT Claimability</label>
+                            <select
+                                value={form.default_vat_claimability}
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        default_vat_claimability: e.target.value,
+                                        default_claimable_ratio: e.target.value === 'none' ? '0' : e.target.value === 'partial' ? '0.4' : '1',
+                                    })
+                                }
+                                className="select w-full"
+                            >
+                                <option value="full">Input VAT: 100% Claimable</option>
+                                <option value="partial">Input VAT: Partial (e.g. 40%)</option>
+                                <option value="none">Input VAT: Non-Claimable (0%)</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Default Sales Tax Rate</label>
+                            <select
+                                value={form.default_sales_tax_rate_id}
+                                onChange={(e) => setForm({ ...form, default_sales_tax_rate_id: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="">Select Sales Tax Rate</option>
+                                {taxRates.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                        {t.name}
                                     </option>
                                 ))}
-                        </select>
-                        <select
-                            value={form.expense_account_id}
-                            onChange={(e) => setForm({ ...form, expense_account_id: e.target.value })}
-                            className="select"
-                        >
-                            <option value="">Expense / Asset Account</option>
-                            {accounts
-                                .filter((a) => a.type === 'expense' || a.type === 'asset')
-                                .map((a) => (
-                                    <option key={a.id} value={a.id}>
-                                        {a.code} — {a.name}
-                                    </option>
-                                ))}
-                        </select>
-                        <button type="submit" className="btn btn--primary">
-                            Save Item
-                        </button>
+                            </select>
+                        </div>
+                        <div className="md:col-span-5">
+                            <label className="field-label">Default Revenue Account</label>
+                            <select
+                                value={form.revenue_account_id}
+                                onChange={(e) => setForm({ ...form, revenue_account_id: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="">Select Revenue Account</option>
+                                {accounts
+                                    .filter((a) => a.type === 'revenue')
+                                    .map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.code} — {a.name}
+                                        </option>
+                                    ))}
+                            </select>
+                        </div>
+                        <div className="md:col-span-5">
+                            <label className="field-label">Default Expense / Asset Account</label>
+                            <select
+                                value={form.expense_account_id}
+                                onChange={(e) => setForm({ ...form, expense_account_id: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="">Select Expense / Asset Account</option>
+                                {accounts
+                                    .filter((a) => a.type === 'expense' || a.type === 'asset')
+                                    .map((a) => (
+                                        <option key={a.id} value={a.id}>
+                                            {a.code} — {a.name}
+                                        </option>
+                                    ))}
+                            </select>
+                        </div>
+                        <div className="md:col-span-2">
+                            <button type="submit" className="btn btn--primary w-full">
+                                Save Item
+                            </button>
+                        </div>
                     </div>
                 </form>
             )}

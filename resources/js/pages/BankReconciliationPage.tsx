@@ -291,115 +291,153 @@ export function BankReconciliationPage() {
                         </label>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-start">
-                        <select required value={bankId} onChange={(e) => setBankId(e.target.value)} className="select">
-                            <option value="">Select Bank Account</option>
-                            {banks.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                    {b.account_name} ({b.currency_code})
-                                </option>
-                            ))}
-                        </select>
-                        <DualDateInput required value={fromDate} onChange={setFromDate} ariaLabel="Statement from date" />
-                        <DualDateInput required value={toDate} onChange={setToDate} ariaLabel="Statement to date" />
-                        <input
-                            required
-                            type="number"
-                            step="0.01"
-                            placeholder="Opening Balance"
-                            value={openingBal}
-                            onChange={(e) => setOpeningBal(e.target.value)}
-                            className="input text-right font-mono"
-                        />
-                        <input
-                            required
-                            type="number"
-                            step="0.01"
-                            placeholder="Closing Balance"
-                            value={closingBal}
-                            onChange={(e) => setClosingBal(e.target.value)}
-                            className="input text-right font-mono"
-                        />
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                        <div className="md:col-span-4">
+                            <label className="field-label">Bank Account *</label>
+                            <select required value={bankId} onChange={(e) => setBankId(e.target.value)} className="select w-full">
+                                <option value="">Select Bank Account</option>
+                                {banks.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                        {b.account_name} ({b.currency_code})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label">Statement From Date (BS / AD) *</label>
+                            <DualDateInput required value={fromDate} onChange={setFromDate} ariaLabel="Statement from date" />
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label">Statement To Date (BS / AD) *</label>
+                            <DualDateInput required value={toDate} onChange={setToDate} ariaLabel="Statement to date" />
+                        </div>
+                        <div className="md:col-span-6">
+                            <label className="field-label">Opening Balance (NPR) *</label>
+                            <input
+                                required
+                                type="number"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={openingBal}
+                                onChange={(e) => setOpeningBal(e.target.value)}
+                                className="input text-right font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-6">
+                            <label className="field-label">Closing Balance (NPR) *</label>
+                            <input
+                                required
+                                type="number"
+                                step="0.01"
+                                placeholder="0.00"
+                                value={closingBal}
+                                onChange={(e) => setClosingBal(e.target.value)}
+                                className="input text-right font-mono w-full"
+                            />
+                        </div>
                     </div>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                         {lines.map((line, idx) => (
-                            <div key={idx} className="grid grid-cols-1 md:grid-cols-7 gap-2 items-start">
-                                <DualDateInput
-                                    size="sm"
-                                    value={line.transaction_date}
-                                    onChange={(val) => {
-                                        const copy = [...lines];
-                                        copy[idx].transaction_date = val;
-                                        setLines(copy);
-                                    }}
-                                    ariaLabel={`Line ${idx + 1} date`}
-                                />
-                                <input
-                                    required
-                                    placeholder="Narration / Particulars"
-                                    value={line.description}
-                                    onChange={(e) => {
-                                        const copy = [...lines];
-                                        copy[idx].description = e.target.value;
-                                        setLines(copy);
-                                    }}
-                                    className="input input--sm md:col-span-2"
-                                />
-                                <input
-                                    placeholder="Cheque / Ref #"
-                                    value={line.reference_no}
-                                    onChange={(e) => {
-                                        const copy = [...lines];
-                                        copy[idx].reference_no = e.target.value;
-                                        setLines(copy);
-                                    }}
-                                    className="input input--sm font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="Debit (Out)"
-                                    value={line.debit_amount}
-                                    onChange={(e) => {
-                                        const copy = [...lines];
-                                        copy[idx].debit_amount = e.target.value;
-                                        setLines(copy);
-                                    }}
-                                    className="input input--sm text-right font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="Credit (In)"
-                                    value={line.credit_amount}
-                                    onChange={(e) => {
-                                        const copy = [...lines];
-                                        copy[idx].credit_amount = e.target.value;
-                                        setLines(copy);
-                                    }}
-                                    className="input input--sm text-right font-mono"
-                                />
-                                <div className="flex items-center gap-1">
+                            <div
+                                key={idx}
+                                className="p-3 rounded-xl grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+                                style={{ background: 'var(--card-2)', border: '1px solid var(--line)' }}
+                            >
+                                <div className="md:col-span-3">
+                                    <label className="field-label--sub">Txn Date (BS / AD)</label>
+                                    <DualDateInput
+                                        size="sm"
+                                        value={line.transaction_date}
+                                        onChange={(val) => {
+                                            const copy = [...lines];
+                                            copy[idx].transaction_date = val;
+                                            setLines(copy);
+                                        }}
+                                        ariaLabel={`Line ${idx + 1} date`}
+                                    />
+                                </div>
+                                <div className="md:col-span-3">
+                                    <label className="field-label--sub">Narration / Particulars *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. ConnectIPS Transfer or Bank Fee"
+                                        value={line.description}
+                                        onChange={(e) => {
+                                            const copy = [...lines];
+                                            copy[idx].description = e.target.value;
+                                            setLines(copy);
+                                        }}
+                                        className="input input--sm w-full"
+                                    />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="field-label--sub">Cheque / Ref #</label>
+                                    <input
+                                        placeholder="e.g. REF-102"
+                                        value={line.reference_no}
+                                        onChange={(e) => {
+                                            const copy = [...lines];
+                                            copy[idx].reference_no = e.target.value;
+                                            setLines(copy);
+                                        }}
+                                        className="input input--sm font-mono w-full"
+                                    />
+                                </div>
+                                <div className="md:col-span-1">
+                                    <label className="field-label--sub">Debit (Out)</label>
                                     <input
                                         type="number"
                                         step="0.01"
-                                        placeholder="Balance"
-                                        value={line.running_balance}
+                                        min="0"
+                                        placeholder="0.00"
+                                        value={line.debit_amount}
                                         onChange={(e) => {
                                             const copy = [...lines];
-                                            copy[idx].running_balance = e.target.value;
+                                            copy[idx].debit_amount = e.target.value;
                                             setLines(copy);
                                         }}
-                                        className="input input--sm text-right font-mono flex-1"
+                                        className="input input--sm text-right font-mono w-full"
                                     />
+                                </div>
+                                <div className="md:col-span-1">
+                                    <label className="field-label--sub">Credit (In)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        placeholder="0.00"
+                                        value={line.credit_amount}
+                                        onChange={(e) => {
+                                            const copy = [...lines];
+                                            copy[idx].credit_amount = e.target.value;
+                                            setLines(copy);
+                                        }}
+                                        className="input input--sm text-right font-mono w-full"
+                                    />
+                                </div>
+                                <div className="md:col-span-2 flex items-end gap-1">
+                                    <div className="flex-1">
+                                        <label className="field-label--sub">Running Balance</label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                            value={line.running_balance}
+                                            onChange={(e) => {
+                                                const copy = [...lines];
+                                                copy[idx].running_balance = e.target.value;
+                                                setLines(copy);
+                                            }}
+                                            className="input input--sm text-right font-mono w-full"
+                                        />
+                                    </div>
                                     {lines.length > 1 && (
                                         <button
                                             type="button"
                                             onClick={() => setLines(lines.filter((_, i) => i !== idx))}
                                             className="btn btn--sm btn--ghost text-rose-600"
+                                            title="Remove line"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -625,27 +663,33 @@ export function BankReconciliationPage() {
                                     Cancel
                                 </button>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                <select
-                                    required
-                                    value={adjAccountId}
-                                    onChange={(e) => setAdjAccountId(e.target.value)}
-                                    className="select"
-                                >
-                                    <option value="">Counterpart Account (e.g. 5250 Bank Charges)</option>
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.code} — {a.name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <input
-                                    required
-                                    placeholder="IRD Explanation / Source Note"
-                                    value={adjExplanation}
-                                    onChange={(e) => setAdjExplanation(e.target.value)}
-                                    className="input md:col-span-2"
-                                />
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                                <div>
+                                    <label className="field-label">Counterpart Ledger Account *</label>
+                                    <select
+                                        required
+                                        value={adjAccountId}
+                                        onChange={(e) => setAdjAccountId(e.target.value)}
+                                        className="select w-full"
+                                    >
+                                        <option value="">Select Account (e.g. 5250 Bank Charges)</option>
+                                        {accounts.map((a) => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.code} — {a.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="field-label">IRD Explanation / Source Note *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. Monthly bank service charge or interest credit"
+                                        value={adjExplanation}
+                                        onChange={(e) => setAdjExplanation(e.target.value)}
+                                        className="input w-full"
+                                    />
+                                </div>
                             </div>
                             <button type="submit" className="btn btn--primary">
                                 Post Journal &amp; Match Line

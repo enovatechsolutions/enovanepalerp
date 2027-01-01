@@ -53,15 +53,19 @@ export function FiscalYearsPage() {
                 subtitle="Shrawan 1 to Ashadh end with automatic 25th-of-next-month VAT due dates."
                 actions={
                     canManage ? (
-                        <form onSubmit={handleCreate} className="flex items-center gap-2">
-                            <input
-                                type="number"
-                                min={2075}
-                                max={2089}
-                                value={startBsYear}
-                                onChange={(e) => setStartBsYear(e.target.value)}
-                                className="input input--sm w-28 font-mono"
-                            />
+                        <form onSubmit={handleCreate} className="flex items-end gap-2">
+                            <div>
+                                <label className="field-label--sub">Start BS Year</label>
+                                <input
+                                    type="number"
+                                    min={2075}
+                                    max={2089}
+                                    placeholder="2084"
+                                    value={startBsYear}
+                                    onChange={(e) => setStartBsYear(e.target.value)}
+                                    className="input input--sm w-28 font-mono"
+                                />
+                            </div>
                             <button type="submit" className="btn btn--sm btn--primary">
                                 + Add Fiscal Year
                             </button>

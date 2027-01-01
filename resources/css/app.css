@@ -818,12 +818,20 @@ html.is-rail .side__search {
     justify-content: center;
 }
 
-.field-label {
+.field-label,
+.label {
     display: block;
-    font-size: var(--fs-sm);
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--ink-2);
-    margin-bottom: 6px;
+    margin-bottom: 4px;
+}
+.field-label--sub {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 4px;
 }
 .input, .select, .textarea {
     height: 42px;
@@ -1154,6 +1162,14 @@ html.is-rail .side__search {
     padding-top: 13px;
     padding-bottom: 13px;
 }
+.table--tight th,
+.table--tight td {
+    padding: 9px 10px;
+    font-size: 12.5px;
+}
+.table--tight td.wrap {
+    white-space: normal;
+}
 
 /* Meters & Charts */
 .meter {
@@ -1199,6 +1215,22 @@ html.is-rail .side__search {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+.drawer--wide {
+    width: min(700px, calc(100vw - 20px));
+}
+.drawer--xl {
+    width: min(780px, calc(100vw - 20px));
+}
+.drawer__title {
+    font-size: var(--fs-3xl);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: var(--ink);
+}
+.drawer__grab {
+    display: none;
 }
 .cmd-panel {
     position: fixed;
@@ -1340,7 +1372,9 @@ html.is-rail .side__search {
     .table--stack td.m-act { grid-column: 1 / -1; display: block; margin-top: 6px; }
     .table--stack td.m-act .btn { width: 100%; }
     .table--stack tr.is-click:active { background: var(--card-2); }
-    .drawer {
+    .drawer,
+    .drawer--wide,
+    .drawer--xl {
         top: auto;
         left: 0;
         right: 0;
@@ -1348,6 +1382,15 @@ html.is-rail .side__search {
         width: 100%;
         max-height: 92dvh;
         border-radius: 20px 20px 0 0;
+    }
+    .drawer__grab {
+        display: block;
+        width: 40px;
+        height: 5px;
+        border-radius: 99px;
+        background: var(--line-2);
+        margin: 10px auto 2px;
+        flex-shrink: 0;
     }
     .mobbar {
         display: grid;
@@ -1665,6 +1708,34 @@ html.is-rail .side__search {
     .mobbar,
     .no-print {
         display: none !important;
+    }
+    body:has(.drawer--printable) .shell,
+    body:has(.drawer--printable) .scrim {
+        display: none !important;
+    }
+    .drawer--printable {
+        position: static !important;
+        inset: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        max-height: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        color: #111111 !important;
+        --bg: #ffffff;
+        --card: #ffffff;
+        --card-2: #f8f6f2;
+        --ink: #111111;
+        --ink-2: #222222;
+        --muted: #555555;
+        --line: #e2dfd8;
+    }
+    .drawer--printable .drawer__body {
+        overflow: visible !important;
+        padding: 0 !important;
     }
     .shell {
         display: block !important;

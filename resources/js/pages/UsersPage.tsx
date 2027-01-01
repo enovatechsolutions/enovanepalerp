@@ -109,49 +109,64 @@ export function UsersPage() {
                         <h2>Add Staff User</h2>
                         <p>Provision a new staff login with assigned role permissions.</p>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-                        <input
-                            required
-                            placeholder="Full Name"
-                            value={form.name}
-                            onChange={(e) => setForm({ ...form, name: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            required
-                            type="email"
-                            placeholder="Email"
-                            value={form.email}
-                            onChange={(e) => setForm({ ...form, email: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            placeholder="Designation"
-                            value={form.designation}
-                            onChange={(e) => setForm({ ...form, designation: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            required
-                            type="password"
-                            placeholder="Password (min 8)"
-                            value={form.password}
-                            onChange={(e) => setForm({ ...form, password: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            required
-                            value={form.role_ids[0] ?? ''}
-                            onChange={(e) => setForm({ ...form, role_ids: e.target.value ? [Number(e.target.value)] : [] })}
-                            className="select"
-                        >
-                            <option value="">Select Role</option>
-                            {roles.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                    {r.name}
-                                </option>
-                            ))}
-                        </select>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-3">
+                            <label className="field-label">Full Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. Sita Sharma"
+                                value={form.name}
+                                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Work Email *</label>
+                            <input
+                                required
+                                type="email"
+                                placeholder="e.g. accounts@example.test"
+                                value={form.email}
+                                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">Designation</label>
+                            <input
+                                placeholder="e.g. Senior Accountant"
+                                value={form.designation}
+                                onChange={(e) => setForm({ ...form, designation: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">Password (min 8) *</label>
+                            <input
+                                required
+                                type="password"
+                                placeholder="Minimum 8 chars"
+                                value={form.password}
+                                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">Role *</label>
+                            <select
+                                required
+                                value={form.role_ids[0] ?? ''}
+                                onChange={(e) => setForm({ ...form, role_ids: e.target.value ? [Number(e.target.value)] : [] })}
+                                className="select w-full"
+                            >
+                                <option value="">Select Role</option>
+                                {roles.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                        {r.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
                     <button type="submit" className="btn btn--primary">
                         Create User

@@ -74,71 +74,91 @@ export function VendorsPage() {
                         <h2>New Vendor</h2>
                         <p>Set VAT registration and default Income Tax Act 2058 TDS withholding rules.</p>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                        <input
-                            required
-                            placeholder="Vendor Name"
-                            value={form.name}
-                            onChange={(e) => setForm({ ...form, name: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.vendor_type}
-                            onChange={(e) => {
-                                const vt = e.target.value;
-                                setForm({
-                                    ...form,
-                                    vendor_type: vt,
-                                    is_vat_registered: vt === 'local_vat',
-                                    is_non_resident: vt === 'non_resident',
-                                    currency_code: vt === 'non_resident' ? 'USD' : 'NPR',
-                                    country: vt === 'non_resident' ? 'United States' : 'Nepal',
-                                });
-                            }}
-                            className="select"
-                        >
-                            <option value="local_vat">Local VAT Registered (1.5% TDS)</option>
-                            <option value="local_pan">Local PAN Only (15% TDS)</option>
-                            <option value="non_resident">Non-Resident Cloud/SaaS (Reverse Charge + 15% TDS)</option>
-                            <option value="government">Government / Utility</option>
-                        </select>
-                        <input
-                            placeholder="PAN (9 digits)"
-                            value={form.pan_number}
-                            onChange={(e) => setForm({ ...form, pan_number: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.default_tds_category_id}
-                            onChange={(e) => setForm({ ...form, default_tds_category_id: e.target.value })}
-                            className="select"
-                        >
-                            <option value="">Default TDS Category (Optional)</option>
-                            {tdsList.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                    {t.name} ({Number(t.rate)}%)
-                                </option>
-                            ))}
-                        </select>
-                        <input
-                            placeholder="Country"
-                            value={form.country}
-                            onChange={(e) => setForm({ ...form, country: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.currency_code}
-                            onChange={(e) => setForm({ ...form, currency_code: e.target.value })}
-                            className="select"
-                        >
-                            <option value="NPR">NPR</option>
-                            <option value="USD">USD</option>
-                            <option value="EUR">EUR</option>
-                            <option value="INR">INR</option>
-                        </select>
-                        <button type="submit" className="btn btn--primary">
-                            Add Vendor
-                        </button>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-4">
+                            <label className="field-label">Vendor / Supplier Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. Example Supplier Pvt. Ltd."
+                                value={form.name}
+                                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label">Vendor Classification *</label>
+                            <select
+                                value={form.vendor_type}
+                                onChange={(e) => {
+                                    const vt = e.target.value;
+                                    setForm({
+                                        ...form,
+                                        vendor_type: vt,
+                                        is_vat_registered: vt === 'local_vat',
+                                        is_non_resident: vt === 'non_resident',
+                                        currency_code: vt === 'non_resident' ? 'USD' : 'NPR',
+                                        country: vt === 'non_resident' ? 'United States' : 'Nepal',
+                                    });
+                                }}
+                                className="select w-full"
+                            >
+                                <option value="local_vat">Local VAT Registered (1.5% TDS)</option>
+                                <option value="local_pan">Local PAN Only (15% TDS)</option>
+                                <option value="non_resident">Non-Resident Cloud/SaaS (Reverse Charge + 15% TDS)</option>
+                                <option value="government">Government / Utility</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">PAN (9 digits)</label>
+                            <input
+                                placeholder="e.g. 601234567"
+                                value={form.pan_number}
+                                onChange={(e) => setForm({ ...form, pan_number: e.target.value })}
+                                className="input font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">Currency</label>
+                            <select
+                                value={form.currency_code}
+                                onChange={(e) => setForm({ ...form, currency_code: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="NPR">NPR</option>
+                                <option value="USD">USD</option>
+                                <option value="EUR">EUR</option>
+                                <option value="INR">INR</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-5">
+                            <label className="field-label">Default TDS Category (Optional)</label>
+                            <select
+                                value={form.default_tds_category_id}
+                                onChange={(e) => setForm({ ...form, default_tds_category_id: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="">None / Select at Bill Time</option>
+                                {tdsList.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                        {t.name} ({Number(t.rate)}%)
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="md:col-span-5">
+                            <label className="field-label">Country</label>
+                            <input
+                                placeholder="e.g. Nepal"
+                                value={form.country}
+                                onChange={(e) => setForm({ ...form, country: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <button type="submit" className="btn btn--primary w-full">
+                                Add Vendor
+                            </button>
+                        </div>
                     </div>
                 </form>
             )}

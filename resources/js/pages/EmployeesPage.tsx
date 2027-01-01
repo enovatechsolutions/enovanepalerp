@@ -466,130 +466,181 @@ export function EmployeesPage() {
                                 )}
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                                <input
-                                    required
-                                    placeholder="Full Name *"
-                                    value={empForm.full_name}
-                                    onChange={(e) => setEmpForm({ ...empForm, full_name: e.target.value })}
-                                    className="input"
-                                />
-                                <select
-                                    value={empForm.gender}
-                                    onChange={(e) => setEmpForm({ ...empForm, gender: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="male">Gender: Male</option>
-                                    <option value="female">Gender: Female (10% Tax Rebate Eligible)</option>
-                                    <option value="other">Gender: Other</option>
-                                </select>
-                                <select
-                                    value={empForm.marital_status}
-                                    onChange={(e) => setEmpForm({ ...empForm, marital_status: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="single">Marital: Single</option>
-                                    <option value="married">Marital: Married</option>
-                                </select>
-                                <select
-                                    value={empForm.employment_status}
-                                    onChange={(e) => setEmpForm({ ...empForm, employment_status: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="active">Status: Active</option>
-                                    <option value="on_leave">Status: On Leave</option>
-                                    <option value="completed">Status: Completed</option>
-                                    <option value="terminated">Status: Terminated</option>
-                                </select>
-                                <input
-                                    type="email"
-                                    placeholder="Email"
-                                    value={empForm.email}
-                                    onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Phone"
-                                    value={empForm.phone}
-                                    onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Permanent Address"
-                                    value={empForm.permanent_address}
-                                    onChange={(e) => setEmpForm({ ...empForm, permanent_address: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Temporary Address"
-                                    value={empForm.temporary_address}
-                                    onChange={(e) => setEmpForm({ ...empForm, temporary_address: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Citizenship / National ID No."
-                                    value={empForm.national_id_number}
-                                    onChange={(e) => setEmpForm({ ...empForm, national_id_number: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="9-digit PAN (e.g. 123456789)"
-                                    value={empForm.pan_number}
-                                    onChange={(e) =>
-                                        setEmpForm({
-                                            ...empForm,
-                                            pan_number: e.target.value,
-                                            is_pan_registered: e.target.value.trim().length > 0,
-                                        })
-                                    }
-                                    className="input font-mono"
-                                />
-                                <select
-                                    value={empForm.ssf_registration_status}
-                                    onChange={(e) => setEmpForm({ ...empForm, ssf_registration_status: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="not_registered">SSF: Not Currently Registered</option>
-                                    <option value="enrolled_enova">SSF: Enrolled via Enova</option>
-                                    <option value="enrolled_other_employer">SSF: Enrolled via Other Employer</option>
-                                    <option value="exempt_pending_review">SSF: Exempt / Pending Legal Review</option>
-                                </select>
-                                <input
-                                    placeholder="SSF Number (if enrolled)"
-                                    value={empForm.ssf_number}
-                                    onChange={(e) => setEmpForm({ ...empForm, ssf_number: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    placeholder="Bank Name"
-                                    value={empForm.bank_name}
-                                    onChange={(e) => setEmpForm({ ...empForm, bank_name: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Bank Account Number"
-                                    value={empForm.bank_account_number}
-                                    onChange={(e) => setEmpForm({ ...empForm, bank_account_number: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    placeholder="Emergency Contact Name"
-                                    value={empForm.emergency_contact_name}
-                                    onChange={(e) => setEmpForm({ ...empForm, emergency_contact_name: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Emergency Contact Relation (e.g. Father, Spouse)"
-                                    value={empForm.emergency_contact_relation}
-                                    onChange={(e) => setEmpForm({ ...empForm, emergency_contact_relation: e.target.value })}
-                                    className="input"
-                                />
-                                <input
-                                    placeholder="Emergency Contact Phone"
-                                    value={empForm.emergency_contact_phone}
-                                    onChange={(e) => setEmpForm({ ...empForm, emergency_contact_phone: e.target.value })}
-                                    className="input font-mono"
-                                />
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
+                                <div>
+                                    <label className="field-label">Full Name *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. Sita Sharma"
+                                        value={empForm.full_name}
+                                        onChange={(e) => setEmpForm({ ...empForm, full_name: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Gender *</label>
+                                    <select
+                                        value={empForm.gender}
+                                        onChange={(e) => setEmpForm({ ...empForm, gender: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="male">Male</option>
+                                        <option value="female">Female (10% Tax Rebate Eligible)</option>
+                                        <option value="other">Other</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Marital Status *</label>
+                                    <select
+                                        value={empForm.marital_status}
+                                        onChange={(e) => setEmpForm({ ...empForm, marital_status: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="single">Single</option>
+                                        <option value="married">Married</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Employment Status</label>
+                                    <select
+                                        value={empForm.employment_status}
+                                        onChange={(e) => setEmpForm({ ...empForm, employment_status: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="active">Active</option>
+                                        <option value="on_leave">On Leave</option>
+                                        <option value="completed">Completed</option>
+                                        <option value="terminated">Terminated</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Email Address</label>
+                                    <input
+                                        type="email"
+                                        placeholder="employee@company.com"
+                                        value={empForm.email}
+                                        onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Phone Number</label>
+                                    <input
+                                        placeholder="e.g. 98XXXXXXXX"
+                                        value={empForm.phone}
+                                        onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Permanent Address</label>
+                                    <input
+                                        placeholder="District / Municipality / Ward"
+                                        value={empForm.permanent_address}
+                                        onChange={(e) => setEmpForm({ ...empForm, permanent_address: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Temporary Address</label>
+                                    <input
+                                        placeholder="Current residential address"
+                                        value={empForm.temporary_address}
+                                        onChange={(e) => setEmpForm({ ...empForm, temporary_address: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Citizenship / National ID No.</label>
+                                    <input
+                                        placeholder="e.g. 27-01-75-12345"
+                                        value={empForm.national_id_number}
+                                        onChange={(e) => setEmpForm({ ...empForm, national_id_number: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">PAN Number</label>
+                                    <input
+                                        placeholder="9-digit PAN (e.g. 123456789)"
+                                        value={empForm.pan_number}
+                                        onChange={(e) =>
+                                            setEmpForm({
+                                                ...empForm,
+                                                pan_number: e.target.value,
+                                                is_pan_registered: e.target.value.trim().length > 0,
+                                            })
+                                        }
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">SSF Registration Status</label>
+                                    <select
+                                        value={empForm.ssf_registration_status}
+                                        onChange={(e) => setEmpForm({ ...empForm, ssf_registration_status: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="not_registered">Not Currently Registered</option>
+                                        <option value="enrolled_enova">Enrolled via Enova</option>
+                                        <option value="enrolled_other_employer">Enrolled via Other Employer</option>
+                                        <option value="exempt_pending_review">Exempt / Pending Legal Review</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">SSF Number</label>
+                                    <input
+                                        placeholder="SSF number (if enrolled)"
+                                        value={empForm.ssf_number}
+                                        onChange={(e) => setEmpForm({ ...empForm, ssf_number: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Bank Name</label>
+                                    <input
+                                        placeholder="e.g. Global IME Bank"
+                                        value={empForm.bank_name}
+                                        onChange={(e) => setEmpForm({ ...empForm, bank_name: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Bank Account Number</label>
+                                    <input
+                                        placeholder="e.g. 00101010012345"
+                                        value={empForm.bank_account_number}
+                                        onChange={(e) => setEmpForm({ ...empForm, bank_account_number: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Emergency Contact Name</label>
+                                    <input
+                                        placeholder="Full name of emergency contact"
+                                        value={empForm.emergency_contact_name}
+                                        onChange={(e) => setEmpForm({ ...empForm, emergency_contact_name: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Emergency Contact Relation</label>
+                                    <input
+                                        placeholder="e.g. Father, Spouse"
+                                        value={empForm.emergency_contact_relation}
+                                        onChange={(e) => setEmpForm({ ...empForm, emergency_contact_relation: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Emergency Contact Phone</label>
+                                    <input
+                                        placeholder="e.g. 98XXXXXXXX"
+                                        value={empForm.emergency_contact_phone}
+                                        onChange={(e) => setEmpForm({ ...empForm, emergency_contact_phone: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-5 text-[13px]">
@@ -757,138 +808,178 @@ export function EmployeesPage() {
                                 )}
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                                <select
-                                    required
-                                    disabled={Boolean(editingContractId)}
-                                    value={conForm.employee_id}
-                                    onChange={(e) => setConForm({ ...conForm, employee_id: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="">Select Employee *</option>
-                                    {employees.map((emp) => (
-                                        <option key={emp.id} value={emp.id}>
-                                            {emp.employee_code} — {emp.full_name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={conForm.employment_type}
-                                    onChange={(e) => setConForm({ ...conForm, employment_type: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="part_time">Type: Part-time Employee</option>
-                                    <option value="full_time">Type: Full-time Employee</option>
-                                    <option value="time_based">Type: Time-based Employment</option>
-                                    <option value="contract_based">Type: Fixed Contract-based</option>
-                                    <option value="work_based">Type: Work-based Employment</option>
-                                </select>
-                                <select
-                                    value={conForm.employment_basis}
-                                    onChange={(e) => setConForm({ ...conForm, employment_basis: e.target.value })}
-                                    className="select"
-                                >
-                                    <option value="time_based">Basis: Time-based (Fixed Monthly)</option>
-                                    <option value="monthly_salary">Basis: Monthly Salary</option>
-                                    <option value="hourly">Basis: Hourly Timesheet * Rate</option>
-                                    <option value="work_based">Basis: Work-based</option>
-                                </select>
-                                <input
-                                    required
-                                    placeholder="Job Title *"
-                                    value={conForm.job_title}
-                                    onChange={(e) => setConForm({ ...conForm, job_title: e.target.value })}
-                                    className="input"
-                                />
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">Start Date (BS/AD)</span>
+                                    <label className="field-label">Employee *</label>
+                                    <select
+                                        required
+                                        disabled={Boolean(editingContractId)}
+                                        value={conForm.employee_id}
+                                        onChange={(e) => setConForm({ ...conForm, employee_id: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="">Select employee...</option>
+                                        {employees.map((emp) => (
+                                            <option key={emp.id} value={emp.id}>
+                                                {emp.employee_code} — {emp.full_name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Employment Type *</label>
+                                    <select
+                                        value={conForm.employment_type}
+                                        onChange={(e) => setConForm({ ...conForm, employment_type: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="part_time">Part-time Employee</option>
+                                        <option value="full_time">Full-time Employee</option>
+                                        <option value="time_based">Time-based Employment</option>
+                                        <option value="contract_based">Fixed Contract-based</option>
+                                        <option value="work_based">Work-based Employment</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Pay Basis *</label>
+                                    <select
+                                        value={conForm.employment_basis}
+                                        onChange={(e) => setConForm({ ...conForm, employment_basis: e.target.value })}
+                                        className="select"
+                                    >
+                                        <option value="time_based">Time-based (Fixed Monthly)</option>
+                                        <option value="monthly_salary">Monthly Salary</option>
+                                        <option value="hourly">Hourly Timesheet * Rate</option>
+                                        <option value="work_based">Work-based</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="field-label">Job Title *</label>
+                                    <input
+                                        required
+                                        placeholder="e.g. Junior Web Developer"
+                                        value={conForm.job_title}
+                                        onChange={(e) => setConForm({ ...conForm, job_title: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Start Date (BS/AD) *</label>
                                     <DualDateInput value={conForm.start_date} onChange={(v) => setConForm({ ...conForm, start_date: v })} />
                                 </div>
                                 <div>
-                                    <span className="text-[11px] muted block mb-1">End Date (blank if open-ended)</span>
+                                    <label className="field-label">End Date (blank if open-ended)</label>
                                     <DualDateInput value={conForm.end_date} onChange={(v) => setConForm({ ...conForm, end_date: v })} />
                                 </div>
-                                <input
-                                    type="number"
-                                    step="0.5"
-                                    placeholder="Hours / Week (e.g. 10)"
-                                    value={conForm.working_hours_per_week}
-                                    onChange={(e) => setConForm({ ...conForm, working_hours_per_week: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    placeholder="Days / Week (e.g. 3)"
-                                    value={conForm.working_days_per_week}
-                                    onChange={(e) => setConForm({ ...conForm, working_days_per_week: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Monthly Gross NPR (e.g. 20000)"
-                                    value={conForm.monthly_gross_salary}
-                                    onChange={(e) =>
-                                        setConForm({
-                                            ...conForm,
-                                            monthly_gross_salary: e.target.value,
-                                            basic_salary: e.target.value,
-                                        })
-                                    }
-                                    className="input font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Basic Salary NPR (for SSF/Festival)"
-                                    value={conForm.basic_salary}
-                                    onChange={(e) => setConForm({ ...conForm, basic_salary: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Allowance NPR"
-                                    value={conForm.allowance_amount}
-                                    onChange={(e) => setConForm({ ...conForm, allowance_amount: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    placeholder="Total Contract Value NPR (e.g. 60000)"
-                                    value={conForm.total_contract_value}
-                                    onChange={(e) => setConForm({ ...conForm, total_contract_value: e.target.value })}
-                                    className="input font-mono"
-                                />
-                                <select
-                                    value={conForm.salary_expense_account_id}
-                                    onChange={(e) => setConForm({ ...conForm, salary_expense_account_id: e.target.value })}
-                                    className="select"
-                                >
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.code} — {a.name}
-                                        </option>
-                                    ))}
-                                </select>
-                                <input
-                                    placeholder="Responsibilities & Supervision Notes"
-                                    value={conForm.responsibilities}
-                                    onChange={(e) => setConForm({ ...conForm, responsibilities: e.target.value })}
-                                    className={`input ${editingContractId ? 'md:col-span-2' : 'md:col-span-3'}`}
-                                />
-                                {editingContractId && (
+                                <div>
+                                    <label className="field-label">Hours / Week</label>
+                                    <input
+                                        type="number"
+                                        step="0.5"
+                                        placeholder="e.g. 10"
+                                        value={conForm.working_hours_per_week}
+                                        onChange={(e) => setConForm({ ...conForm, working_hours_per_week: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Days / Week</label>
+                                    <input
+                                        type="number"
+                                        placeholder="e.g. 3"
+                                        value={conForm.working_days_per_week}
+                                        onChange={(e) => setConForm({ ...conForm, working_days_per_week: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Monthly Gross Salary (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="e.g. 20000"
+                                        value={conForm.monthly_gross_salary}
+                                        onChange={(e) =>
+                                            setConForm({
+                                                ...conForm,
+                                                monthly_gross_salary: e.target.value,
+                                                basic_salary: e.target.value,
+                                            })
+                                        }
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Basic Salary (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="For SSF / Festival calculation"
+                                        value={conForm.basic_salary}
+                                        onChange={(e) => setConForm({ ...conForm, basic_salary: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Allowance Amount (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="e.g. 0.00"
+                                        value={conForm.allowance_amount}
+                                        onChange={(e) => setConForm({ ...conForm, allowance_amount: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Total Contract Value (NPR)</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="e.g. 60000"
+                                        value={conForm.total_contract_value}
+                                        onChange={(e) => setConForm({ ...conForm, total_contract_value: e.target.value })}
+                                        className="input font-mono"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Salary Expense Account</label>
                                     <select
-                                        value={conForm.status}
-                                        onChange={(e) => setConForm({ ...conForm, status: e.target.value })}
+                                        value={conForm.salary_expense_account_id}
+                                        onChange={(e) => setConForm({ ...conForm, salary_expense_account_id: e.target.value })}
                                         className="select"
                                     >
-                                        <option value="draft">Status: Draft</option>
-                                        <option value="active">Status: Active</option>
-                                        <option value="completed">Status: Completed</option>
-                                        <option value="terminated">Status: Terminated</option>
+                                        <option value="">Select expense account...</option>
+                                        {accounts.map((a) => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.code} — {a.name}
+                                            </option>
+                                        ))}
                                     </select>
+                                </div>
+                                <div className={editingContractId ? 'md:col-span-2' : 'md:col-span-3'}>
+                                    <label className="field-label">Responsibilities & Supervision Notes</label>
+                                    <input
+                                        placeholder="Deliverables, reporting line, and scope of work"
+                                        value={conForm.responsibilities}
+                                        onChange={(e) => setConForm({ ...conForm, responsibilities: e.target.value })}
+                                        className="input"
+                                    />
+                                </div>
+                                {editingContractId && (
+                                    <div>
+                                        <label className="field-label">Contract Status</label>
+                                        <select
+                                            value={conForm.status}
+                                            onChange={(e) => setConForm({ ...conForm, status: e.target.value })}
+                                            className="select"
+                                        >
+                                            <option value="draft">Draft</option>
+                                            <option value="active">Active</option>
+                                            <option value="completed">Completed</option>
+                                            <option value="terminated">Terminated</option>
+                                        </select>
+                                    </div>
                                 )}
                             </div>
 
@@ -1126,52 +1217,71 @@ export function EmployeesPage() {
                         <p className="text-[12.5px] muted">
                             Record annual income & tax deducted from other employers so Enova computes the true incremental marginal tax bracket instead of flat 1%.
                         </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <select
-                                required
-                                value={declForm.fiscal_year_id}
-                                onChange={(e) => setDeclForm({ ...declForm, fiscal_year_id: e.target.value })}
-                                className="select"
-                            >
-                                {fiscalYears.map((fy) => (
-                                    <option key={fy.id} value={fy.id}>
-                                        FY {fy.code}
-                                    </option>
-                                ))}
-                            </select>
-                            <DualDateInput value={declForm.declaration_date} onChange={(v) => setDeclForm({ ...declForm, declaration_date: v })} />
-                            <input
-                                type="number"
-                                step="0.01"
-                                placeholder="Other Employer Annual Income (NPR)"
-                                value={declForm.other_employer_annual_income_npr}
-                                onChange={(e) => setDeclForm({ ...declForm, other_employer_annual_income_npr: e.target.value })}
-                                className="input font-mono"
-                            />
-                            <input
-                                type="number"
-                                step="0.01"
-                                placeholder="Other Employer Tax Already Deducted"
-                                value={declForm.other_employer_tax_deducted_npr}
-                                onChange={(e) => setDeclForm({ ...declForm, other_employer_tax_deducted_npr: e.target.value })}
-                                className="input font-mono"
-                            />
-                            <input
-                                type="number"
-                                step="0.01"
-                                placeholder="Approved Retirement Deduction (NPR)"
-                                value={declForm.approved_retirement_deduction_npr}
-                                onChange={(e) => setDeclForm({ ...declForm, approved_retirement_deduction_npr: e.target.value })}
-                                className="input font-mono"
-                            />
-                            <input
-                                type="number"
-                                step="0.01"
-                                placeholder="Life Insurance Deduction (max 40k)"
-                                value={declForm.life_insurance_deduction_npr}
-                                onChange={(e) => setDeclForm({ ...declForm, life_insurance_deduction_npr: e.target.value })}
-                                className="input font-mono"
-                            />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                            <div>
+                                <label className="field-label">Fiscal Year *</label>
+                                <select
+                                    required
+                                    value={declForm.fiscal_year_id}
+                                    onChange={(e) => setDeclForm({ ...declForm, fiscal_year_id: e.target.value })}
+                                    className="select"
+                                >
+                                    <option value="">Select fiscal year...</option>
+                                    {fiscalYears.map((fy) => (
+                                        <option key={fy.id} value={fy.id}>
+                                            FY {fy.code}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="field-label">Declaration Date *</label>
+                                <DualDateInput value={declForm.declaration_date} onChange={(v) => setDeclForm({ ...declForm, declaration_date: v })} />
+                            </div>
+                            <div>
+                                <label className="field-label">Other Employer Annual Income (NPR)</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="e.g. 500000.00"
+                                    value={declForm.other_employer_annual_income_npr}
+                                    onChange={(e) => setDeclForm({ ...declForm, other_employer_annual_income_npr: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label">Other Employer Tax Deducted (NPR)</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="e.g. 5000.00"
+                                    value={declForm.other_employer_tax_deducted_npr}
+                                    onChange={(e) => setDeclForm({ ...declForm, other_employer_tax_deducted_npr: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label">Approved Retirement Deduction (NPR)</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="e.g. 0.00"
+                                    value={declForm.approved_retirement_deduction_npr}
+                                    onChange={(e) => setDeclForm({ ...declForm, approved_retirement_deduction_npr: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
+                            <div>
+                                <label className="field-label">Life Insurance Deduction (max 40k)</label>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="e.g. 0.00 (max 40000)"
+                                    value={declForm.life_insurance_deduction_npr}
+                                    onChange={(e) => setDeclForm({ ...declForm, life_insurance_deduction_npr: e.target.value })}
+                                    className="input font-mono"
+                                />
+                            </div>
                         </div>
                         <label className="flex items-center gap-2 text-[13px]">
                             <input

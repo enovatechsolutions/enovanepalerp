@@ -107,42 +107,57 @@ export function TaxConfigPage() {
                     </table>
                 </div>
                 {canManage && (
-                    <form onSubmit={addTaxRate} className="card__well grid grid-cols-1 md:grid-cols-6 gap-2">
-                        <input
-                            required
-                            placeholder="Code (e.g. VAT-5)"
-                            value={newTax.code}
-                            onChange={(e) => setNewTax({ ...newTax, code: e.target.value })}
-                            className="input input--sm"
-                        />
-                        <input
-                            required
-                            placeholder="Name"
-                            value={newTax.name}
-                            onChange={(e) => setNewTax({ ...newTax, name: e.target.value })}
-                            className="input input--sm md:col-span-2"
-                        />
-                        <select
-                            value={newTax.tax_type}
-                            onChange={(e) => setNewTax({ ...newTax, tax_type: e.target.value })}
-                            className="select select--sm"
-                        >
-                            <option value="vat_standard">Standard VAT</option>
-                            <option value="vat_zero">Zero-Rated (0%)</option>
-                            <option value="vat_exempt">Exempt</option>
-                        </select>
-                        <input
-                            required
-                            type="number"
-                            step="0.01"
-                            placeholder="Rate %"
-                            value={newTax.rate}
-                            onChange={(e) => setNewTax({ ...newTax, rate: e.target.value })}
-                            className="input input--sm font-mono"
-                        />
-                        <button type="submit" className="btn btn--sm btn--primary">
-                            Add VAT Rate
-                        </button>
+                    <form onSubmit={addTaxRate} className="card__well grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">Tax Code *</label>
+                            <input
+                                required
+                                placeholder="e.g. VAT-13"
+                                value={newTax.code}
+                                onChange={(e) => setNewTax({ ...newTax, code: e.target.value })}
+                                className="input input--sm font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label--sub">Tax Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. Standard Nepal VAT 13%"
+                                value={newTax.name}
+                                onChange={(e) => setNewTax({ ...newTax, name: e.target.value })}
+                                className="input input--sm w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">Tax Type</label>
+                            <select
+                                value={newTax.tax_type}
+                                onChange={(e) => setNewTax({ ...newTax, tax_type: e.target.value })}
+                                className="select select--sm w-full"
+                            >
+                                <option value="vat_standard">Standard VAT</option>
+                                <option value="vat_zero">Zero-Rated (0%)</option>
+                                <option value="vat_exempt">Exempt</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">Rate (%) *</label>
+                            <input
+                                required
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="13.00"
+                                value={newTax.rate}
+                                onChange={(e) => setNewTax({ ...newTax, rate: e.target.value })}
+                                className="input input--sm font-mono text-right w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <button type="submit" className="btn btn--sm btn--primary w-full">
+                                Add VAT Rate
+                            </button>
+                        </div>
                     </form>
                 )}
             </section>
@@ -185,49 +200,67 @@ export function TaxConfigPage() {
                     </table>
                 </div>
                 {canManage && (
-                    <form onSubmit={addTds} className="card__well grid grid-cols-1 md:grid-cols-7 gap-2">
-                        <input
-                            required
-                            placeholder="Code"
-                            value={newTds.code}
-                            onChange={(e) => setNewTds({ ...newTds, code: e.target.value })}
-                            className="input input--sm"
-                        />
-                        <input
-                            required
-                            placeholder="Name"
-                            value={newTds.name}
-                            onChange={(e) => setNewTds({ ...newTds, name: e.target.value })}
-                            className="input input--sm md:col-span-2"
-                        />
-                        <input
-                            required
-                            placeholder="Section"
-                            value={newTds.section_ref}
-                            onChange={(e) => setNewTds({ ...newTds, section_ref: e.target.value })}
-                            className="input input--sm"
-                        />
-                        <select
-                            value={newTds.applies_to}
-                            onChange={(e) => setNewTds({ ...newTds, applies_to: e.target.value })}
-                            className="select select--sm"
-                        >
-                            <option value="vendor">Vendor</option>
-                            <option value="client">Client</option>
-                            <option value="both">Both</option>
-                        </select>
-                        <input
-                            required
-                            type="number"
-                            step="0.01"
-                            placeholder="Rate %"
-                            value={newTds.rate}
-                            onChange={(e) => setNewTds({ ...newTds, rate: e.target.value })}
-                            className="input input--sm font-mono"
-                        />
-                        <button type="submit" className="btn btn--sm btn--primary">
-                            Add TDS
-                        </button>
+                    <form onSubmit={addTds} className="card__well grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">TDS Code *</label>
+                            <input
+                                required
+                                placeholder="e.g. TDS-1.5"
+                                value={newTds.code}
+                                onChange={(e) => setNewTds({ ...newTds, code: e.target.value })}
+                                className="input input--sm font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label--sub">Category Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. VAT Service Fee"
+                                value={newTds.name}
+                                onChange={(e) => setNewTds({ ...newTds, name: e.target.value })}
+                                className="input input--sm w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">Act Section *</label>
+                            <input
+                                required
+                                placeholder="e.g. Sec 88(1)"
+                                value={newTds.section_ref}
+                                onChange={(e) => setNewTds({ ...newTds, section_ref: e.target.value })}
+                                className="input input--sm w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label--sub">Applies To</label>
+                            <select
+                                value={newTds.applies_to}
+                                onChange={(e) => setNewTds({ ...newTds, applies_to: e.target.value })}
+                                className="select select--sm w-full"
+                            >
+                                <option value="vendor">Vendor</option>
+                                <option value="client">Client</option>
+                                <option value="both">Both</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-1">
+                            <label className="field-label--sub">Rate % *</label>
+                            <input
+                                required
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="1.5"
+                                value={newTds.rate}
+                                onChange={(e) => setNewTds({ ...newTds, rate: e.target.value })}
+                                className="input input--sm font-mono text-right w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <button type="submit" className="btn btn--sm btn--primary w-full">
+                                Add TDS
+                            </button>
+                        </div>
                     </form>
                 )}
             </section>

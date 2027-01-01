@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import {
     ArrowDownRight,
     ArrowUpRight,
+    Eye,
+    EyeOff,
     FileSpreadsheet,
     Landmark,
     Receipt,
@@ -150,6 +152,58 @@ export function DashboardPage() {
     const [filterType, setFilterType] = useState<'all' | 'sales' | 'purchase'>('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedDoc, setSelectedDoc] = useState<RecentDoc | null>(null);
+    const [visibleKpis, setVisibleKpis] = useState({
+        bank: false,
+        revenue: false,
+        receivables: false,
+        profit: false,
+        payables: false,
+    });
+
+    type KpiKey = keyof typeof visibleKpis;
+
+    const toggleKpi = (key: KpiKey) => {
+        setVisibleKpis((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const allKpisVisible = Object.values(visibleKpis).every(Boolean);
+
+    const toggleAllKpis = () => {
+        const next = !allKpisVisible;
+        setVisibleKpis({
+            bank: next,
+            revenue: next,
+            receivables: next,
+            profit: next,
+            payables: next,
+        });
+    };
+
+    const renderKpiToggle = (key: KpiKey, label: string) => {
+        const isShown = visibleKpis[key];
+        return (
+            <button
+                type="button"
+                onClick={() => toggleKpi(key)}
+                className="inline-flex items-center justify-center rounded-md p-1 transition-colors hover:bg-[var(--hover-tint)] cursor-pointer"
+                style={{ color: 'var(--tile-ink)' }}
+                aria-label={isShown ? `Hide ${label}` : `Show ${label}`}
+                aria-pressed={isShown}
+                title={isShown ? `Hide ${label}` : `Show ${label}`}
+            >
+                {isShown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+        );
+    };
+
+    const renderKpiAmount = (key: KpiKey, amount: string | number, label: string) =>
+        visibleKpis[key] ? (
+            formatMoney(amount)
+        ) : (
+            <span className="tracking-wider select-none" aria-label={`Hidden ${label}`}>
+                NPR ••••••
+            </span>
+        );
 
     const segRef = useRef<HTMLDivElement>(null);
     const segThumbRef = useRef<HTMLDivElement>(null);
@@ -290,6 +344,10 @@ export function DashboardPage() {
                 }
                 actions={
                     <>
+                        <button type="button" onClick={toggleAllKpis} className="btn btn--sm">
+                            {allKpisVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            {allKpisVisible ? 'Hide Figures' : 'Show Figures'}
+                        </button>
                         <Link to="/vat-reports" className="btn btn--sm">
                             <Scale className="w-3.5 h-3.5" />
                             VAT Schedules 7–10
@@ -307,9 +365,12 @@ export function DashboardPage() {
                 <div className="kpi kpi--1">
                     <div className="kpi__label">
                         <span>Cash & Bank</span>
-                        <Landmark className="w-4 h-4" />
+                        <div className="flex items-center gap-1.5">
+                            {renderKpiToggle('bank', 'cash and bank balance')}
+                            <Landmark className="w-4 h-4" />
+                        </div>
                     </div>
-                    <div className="kpi__val">{formatMoney(data?.kpis.cash_balance_npr ?? 0)}</div>
+                    <div className="kpi__val">{renderKpiAmount('bank', data?.kpis.cash_balance_npr ?? 0, 'cash and bank balance')}</div>
                     <div className="kpi__foot">
                         <span className="delta delta--good">
                             <ArrowUpRight className="w-3 h-3" /> Liquid
@@ -321,9 +382,12 @@ export function DashboardPage() {
                 <div className="kpi kpi--2">
                     <div className="kpi__label">
                         <span>FY Revenue</span>
-                        <TrendingUp className="w-4 h-4" />
+                        <div className="flex items-center gap-1.5">
+                            {renderKpiToggle('revenue', 'FY revenue')}
+                            <TrendingUp className="w-4 h-4" />
+                        </div>
                     </div>
-                    <div className="kpi__val">{formatMoney(data?.kpis.fy_revenue_npr ?? 0)}</div>
+                    <div className="kpi__val">{renderKpiAmount('revenue', data?.kpis.fy_revenue_npr ?? 0, 'FY revenue')}</div>
                     <div className="kpi__foot">
                         <span className="delta delta--good">
                             <ArrowUpRight className="w-3 h-3" /> Posted
@@ -335,9 +399,12 @@ export function DashboardPage() {
                 <div className="kpi kpi--3">
                     <div className="kpi__label">
                         <span>Receivables (AR)</span>
-                        <Receipt className="w-4 h-4" />
+                        <div className="flex items-center gap-1.5">
+                            {renderKpiToggle('receivables', 'receivables')}
+                            <Receipt className="w-4 h-4" />
+                        </div>
                     </div>
-                    <div className="kpi__val">{formatMoney(data?.kpis.accounts_receivable_npr ?? 0)}</div>
+                    <div className="kpi__val">{renderKpiAmount('receivables', data?.kpis.accounts_receivable_npr ?? 0, 'receivables')}</div>
                     <div className="kpi__foot">
                         <span className="delta delta--neutral">{data?.kpis.client_count ?? 0} clients</span>
                         <Sparkline points={[4, 3, 5, 4, 3]} color="var(--c3)" />
@@ -347,9 +414,12 @@ export function DashboardPage() {
                 <div className="kpi kpi--4">
                     <div className="kpi__label">
                         <span>FY Net Profit</span>
-                        <Wallet className="w-4 h-4" />
+                        <div className="flex items-center gap-1.5">
+                            {renderKpiToggle('profit', 'FY net profit')}
+                            <Wallet className="w-4 h-4" />
+                        </div>
                     </div>
-                    <div className="kpi__val">{formatMoney(data?.kpis.fy_net_profit_npr ?? 0)}</div>
+                    <div className="kpi__val">{renderKpiAmount('profit', data?.kpis.fy_net_profit_npr ?? 0, 'FY net profit')}</div>
                     <div className="kpi__foot">
                         <span className={`delta ${Number(data?.kpis.fy_net_profit_npr ?? 0) >= 0 ? 'delta--good' : 'delta--bad'}`}>
                             {Number(data?.kpis.fy_net_profit_npr ?? 0) >= 0 ? (
@@ -366,9 +436,12 @@ export function DashboardPage() {
                 <div className="kpi kpi--5">
                     <div className="kpi__label">
                         <span>Payables (AP)</span>
-                        <FileSpreadsheet className="w-4 h-4" />
+                        <div className="flex items-center gap-1.5">
+                            {renderKpiToggle('payables', 'payables')}
+                            <FileSpreadsheet className="w-4 h-4" />
+                        </div>
                     </div>
-                    <div className="kpi__val">{formatMoney(data?.kpis.accounts_payable_npr ?? 0)}</div>
+                    <div className="kpi__val">{renderKpiAmount('payables', data?.kpis.accounts_payable_npr ?? 0, 'payables')}</div>
                     <div className="kpi__foot">
                         <span className="delta delta--neutral">{data?.kpis.vendor_count ?? 0} vendors</span>
                         <Sparkline points={expSpark.length ? expSpark : [3, 2, 2, 3, 2]} color="var(--c5)" />

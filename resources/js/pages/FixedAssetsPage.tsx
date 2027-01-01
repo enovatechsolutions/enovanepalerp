@@ -271,89 +271,112 @@ export function FixedAssetsPage() {
                                     <h2>Register Fixed Asset</h2>
                                     <p>BS Acquisition Month automatically assigns ITA Schedule 2 absorption (3/3, 2/3, or 1/3).</p>
                                 </div>
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
-                                    <input
-                                        required
-                                        placeholder="Asset Name (e.g. MacBook Pro M4)"
-                                        value={name}
-                                        onChange={(e) => setName(e.target.value)}
-                                        className="input"
-                                    />
-                                    <select
-                                        value={taxPool}
-                                        onChange={(e) => setTaxPool(e.target.value as typeof taxPool)}
-                                        className="select"
-                                    >
-                                        <option value="A">Pool A — Buildings (5%)</option>
-                                        <option value="B">Pool B — IT, Furniture, Office (25%)</option>
-                                        <option value="C">Pool C — Vehicles (20%)</option>
-                                        <option value="D">Pool D — Machinery &amp; Other (15%)</option>
-                                        <option value="E">Pool E — Intangibles (Straight Line)</option>
-                                    </select>
-                                    <select
-                                        required
-                                        value={assetAccountId}
-                                        onChange={(e) => setAssetAccountId(e.target.value)}
-                                        className="select"
-                                    >
-                                        {assetAccounts.map((a) => (
-                                            <option key={a.id} value={a.id}>
-                                                {a.code} — {a.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <DualDateInput required value={acqDate} onChange={setAcqDate} ariaLabel="Acquisition date" />
-                                    <input
-                                        required
-                                        type="number"
-                                        step="0.01"
-                                        min="1"
-                                        placeholder="Cost NPR"
-                                        value={costNpr}
-                                        onChange={(e) => setCostNpr(e.target.value)}
-                                        className="input text-right font-mono"
-                                    />
-                                    <div className="grid grid-cols-2 gap-2">
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                                    <div className="md:col-span-4">
+                                        <label className="field-label">Asset Name *</label>
+                                        <input
+                                            required
+                                            placeholder="e.g. MacBook Pro M4"
+                                            value={name}
+                                            onChange={(e) => setName(e.target.value)}
+                                            className="input w-full"
+                                        />
+                                    </div>
+                                    <div className="md:col-span-4">
+                                        <label className="field-label">ITA Tax Pool *</label>
+                                        <select
+                                            value={taxPool}
+                                            onChange={(e) => setTaxPool(e.target.value as typeof taxPool)}
+                                            className="select w-full"
+                                        >
+                                            <option value="A">Pool A — Buildings (5%)</option>
+                                            <option value="B">Pool B — IT, Furniture, Office (25%)</option>
+                                            <option value="C">Pool C — Vehicles (20%)</option>
+                                            <option value="D">Pool D — Machinery &amp; Other (15%)</option>
+                                            <option value="E">Pool E — Intangibles (Straight Line)</option>
+                                        </select>
+                                    </div>
+                                    <div className="md:col-span-4">
+                                        <label className="field-label">Fixed Asset Account *</label>
+                                        <select
+                                            required
+                                            value={assetAccountId}
+                                            onChange={(e) => setAssetAccountId(e.target.value)}
+                                            className="select w-full"
+                                        >
+                                            <option value="">Select Asset Account</option>
+                                            {assetAccounts.map((a) => (
+                                                <option key={a.id} value={a.id}>
+                                                    {a.code} — {a.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="md:col-span-5">
+                                        <label className="field-label">Acquisition Date (BS / AD) *</label>
+                                        <DualDateInput required value={acqDate} onChange={setAcqDate} ariaLabel="Acquisition date" />
+                                    </div>
+                                    <div className="md:col-span-3">
+                                        <label className="field-label">Cost (NPR) *</label>
+                                        <input
+                                            required
+                                            type="number"
+                                            step="0.01"
+                                            min="1"
+                                            placeholder="e.g. 250000"
+                                            value={costNpr}
+                                            onChange={(e) => setCostNpr(e.target.value)}
+                                            className="input text-right font-mono w-full"
+                                        />
+                                    </div>
+                                    <div className="md:col-span-2">
+                                        <label className="field-label">Salvage (NPR)</label>
                                         <input
                                             type="number"
                                             step="0.01"
                                             min="0"
-                                            placeholder="Salvage"
+                                            placeholder="0.00"
                                             value={salvageNpr}
                                             onChange={(e) => setSalvageNpr(e.target.value)}
-                                            className="input text-right font-mono"
+                                            className="input text-right font-mono w-full"
                                             title="Accounting Salvage Value (NPR)"
                                         />
+                                    </div>
+                                    <div className="md:col-span-2">
+                                        <label className="field-label">Life (Years) *</label>
                                         <input
                                             required
                                             type="number"
                                             step="0.5"
                                             min="0.5"
-                                            placeholder="Life (Yrs)"
+                                            placeholder="e.g. 5"
                                             value={usefulLife}
                                             onChange={(e) => setUsefulLife(e.target.value)}
-                                            className="input text-right font-mono"
+                                            className="input text-right font-mono w-full"
                                             title="Useful Life (Years)"
                                         />
                                     </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="flex flex-wrap items-end justify-between gap-3 text-xs pt-1">
                                     <span className="pill pill--info">Absorption: {absorptionPreview}</span>
-                                    <div className="flex flex-wrap items-center gap-3">
-                                        <select
-                                            value={vendorId}
-                                            onChange={(e) => setVendorId(e.target.value)}
-                                            className="select select--sm"
-                                        >
-                                            <option value="">Optional Vendor</option>
-                                            {vendors.map((v) => (
-                                                <option key={v.id} value={v.id}>
-                                                    {v.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <label className="inline-flex items-center gap-1.5 font-medium">
+                                    <div className="flex flex-wrap items-end gap-3">
+                                        <div>
+                                            <label className="field-label--sub">Vendor (Optional)</label>
+                                            <select
+                                                value={vendorId}
+                                                onChange={(e) => setVendorId(e.target.value)}
+                                                className="select select--sm"
+                                            >
+                                                <option value="">Select Vendor (Optional)</option>
+                                                {vendors.map((v) => (
+                                                    <option key={v.id} value={v.id}>
+                                                        {v.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <label className="inline-flex items-center gap-1.5 font-medium pb-1.5 cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={postAcqJe}
@@ -362,17 +385,21 @@ export function FixedAssetsPage() {
                                             Post Acquisition JE
                                         </label>
                                         {postAcqJe && (
-                                            <select
-                                                value={bankId}
-                                                onChange={(e) => setBankId(e.target.value)}
-                                                className="select select--sm"
-                                            >
-                                                {banks.map((b) => (
-                                                    <option key={b.id} value={b.id}>
-                                                        {b.account_name}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <div>
+                                                <label className="field-label--sub">Payment Bank / Cash</label>
+                                                <select
+                                                    value={bankId}
+                                                    onChange={(e) => setBankId(e.target.value)}
+                                                    className="select select--sm"
+                                                >
+                                                    <option value="">Select Bank / Cash</option>
+                                                    {banks.map((b) => (
+                                                        <option key={b.id} value={b.id}>
+                                                            {b.account_name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
                                         )}
                                     </div>
                                 </div>
@@ -387,17 +414,23 @@ export function FixedAssetsPage() {
                                     <h2>Post Book Depreciation</h2>
                                     <p>Posts Straight-Line Accounting Depreciation (`Dr 5200 / Cr 1590`).</p>
                                 </div>
-                                <DualDateInput required value={depDate} onChange={setDepDate} ariaLabel="Depreciation entry date" />
-                                <select
-                                    value={depFraction}
-                                    onChange={(e) => setDepFraction(e.target.value)}
-                                    className="select w-full"
-                                >
-                                    <option value="1">Full Year (12/12)</option>
-                                    <option value="0.5">Half Year (6/12)</option>
-                                    <option value="0.25">Quarterly (3/12)</option>
-                                    <option value="0.083333">Monthly (1/12)</option>
-                                </select>
+                                <div>
+                                    <label className="field-label">Depreciation Date (BS / AD) *</label>
+                                    <DualDateInput required value={depDate} onChange={setDepDate} ariaLabel="Depreciation entry date" />
+                                </div>
+                                <div>
+                                    <label className="field-label">Period Fraction</label>
+                                    <select
+                                        value={depFraction}
+                                        onChange={(e) => setDepFraction(e.target.value)}
+                                        className="select w-full"
+                                    >
+                                        <option value="1">Full Year (12/12)</option>
+                                        <option value="0.5">Half Year (6/12)</option>
+                                        <option value="0.25">Quarterly (3/12)</option>
+                                        <option value="0.083333">Monthly (1/12)</option>
+                                    </select>
+                                </div>
                                 <button type="submit" className="btn btn--dark w-full">
                                     <Calculator className="w-4 h-4" /> Post Accounting Depreciation
                                 </button>
@@ -422,38 +455,50 @@ export function FixedAssetsPage() {
                                     Cancel
                                 </button>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-start">
-                                <DualDateInput required value={disposalDate} onChange={setDisposalDate} ariaLabel="Disposal date" />
-                                <input
-                                    required
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="Proceeds NPR"
-                                    value={disposalProceeds}
-                                    onChange={(e) => setDisposalProceeds(e.target.value)}
-                                    className="input text-right font-mono"
-                                />
-                                <label className="inline-flex items-center gap-2 text-xs font-medium pt-2">
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                <div className="md:col-span-4">
+                                    <label className="field-label">Disposal Date (BS / AD) *</label>
+                                    <DualDateInput required value={disposalDate} onChange={setDisposalDate} ariaLabel="Disposal date" />
+                                </div>
+                                <div className="md:col-span-3">
+                                    <label className="field-label">Sale / Disposal Proceeds (NPR) *</label>
                                     <input
-                                        type="checkbox"
-                                        checked={postDisposalJe}
-                                        onChange={(e) => setPostDisposalJe(e.target.checked)}
+                                        required
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        placeholder="0.00"
+                                        value={disposalProceeds}
+                                        onChange={(e) => setDisposalProceeds(e.target.value)}
+                                        className="input text-right font-mono w-full"
                                     />
-                                    Post Disposal JE (Gain/Loss 5220)
-                                </label>
+                                </div>
+                                <div className="md:col-span-2 pb-2">
+                                    <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={postDisposalJe}
+                                            onChange={(e) => setPostDisposalJe(e.target.checked)}
+                                        />
+                                        Post Disposal JE (5220)
+                                    </label>
+                                </div>
                                 {postDisposalJe && (
-                                    <select
-                                        value={disposalBankId}
-                                        onChange={(e) => setDisposalBankId(e.target.value)}
-                                        className="select"
-                                    >
-                                        {banks.map((b) => (
-                                            <option key={b.id} value={b.id}>
-                                                {b.account_name}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    <div className="md:col-span-3">
+                                        <label className="field-label">Proceeds Bank / Cash</label>
+                                        <select
+                                            value={disposalBankId}
+                                            onChange={(e) => setDisposalBankId(e.target.value)}
+                                            className="select w-full"
+                                        >
+                                            <option value="">Select Bank / Cash</option>
+                                            {banks.map((b) => (
+                                                <option key={b.id} value={b.id}>
+                                                    {b.account_name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
                                 )}
                             </div>
                             <button type="submit" className="btn btn--danger">
@@ -575,33 +620,36 @@ export function FixedAssetsPage() {
                             </div>
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <div>
-                                    <label className="label">Opening WDV (NPR)</label>
+                                    <label className="field-label">Opening WDV (NPR)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={poolOpeningWdv}
                                         onChange={(e) => setPoolOpeningWdv(e.target.value)}
                                         className="input w-full text-right font-mono"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Prior Unabsorbed Additions (NPR)</label>
+                                    <label className="field-label">Prior Unabsorbed Additions (NPR)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={poolUnabsorbed}
                                         onChange={(e) => setPoolUnabsorbed(e.target.value)}
                                         className="input w-full text-right font-mono"
                                     />
                                 </div>
                                 <div>
-                                    <label className="label">Actual Pool Repair Expense (NPR)</label>
+                                    <label className="field-label">Actual Pool Repair Expense (NPR)</label>
                                     <input
                                         type="number"
                                         step="0.01"
                                         min="0"
+                                        placeholder="0.00"
                                         value={poolRepair}
                                         onChange={(e) => setPoolRepair(e.target.value)}
                                         className="input w-full text-right font-mono"

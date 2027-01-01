@@ -80,8 +80,9 @@ export function CompanySettingsPage() {
             <form onSubmit={handleSubmit} className="card space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label className="field-label">Company Display Name</label>
+                        <label className="field-label">Company Display Name *</label>
                         <input
+                            placeholder="e.g. Enova Tech Solution"
                             value={form.company_name}
                             disabled={!canManage}
                             onChange={(e) => setField('company_name', e.target.value)}
@@ -89,8 +90,9 @@ export function CompanySettingsPage() {
                         />
                     </div>
                     <div>
-                        <label className="field-label">Legal Registered Name</label>
+                        <label className="field-label">Legal Registered Name *</label>
                         <input
+                            placeholder="e.g. Enova Tech Solution Pvt. Ltd."
                             value={form.legal_name}
                             disabled={!canManage}
                             onChange={(e) => setField('legal_name', e.target.value)}
@@ -100,6 +102,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">PAN Number (9 digits)</label>
                         <input
+                            placeholder="e.g. 609998887"
                             value={form.pan_number ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('pan_number', e.target.value)}
@@ -109,6 +112,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">VAT Number (9 digits)</label>
                         <input
+                            placeholder="e.g. 609998887"
                             value={form.vat_number ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('vat_number', e.target.value)}
@@ -118,6 +122,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">IRD Office Name</label>
                         <input
+                            placeholder="e.g. Inland Revenue Office, Lalitpur"
                             value={form.ird_office_name ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('ird_office_name', e.target.value)}
@@ -139,6 +144,7 @@ export function CompanySettingsPage() {
                     <div>
                         <label className="field-label">Address Line 1</label>
                         <input
+                            placeholder="e.g. Jhamsikhel-3, Lalitpur"
                             value={form.address_line_1 ?? ''}
                             disabled={!canManage}
                             onChange={(e) => setField('address_line_1', e.target.value)}
@@ -149,12 +155,14 @@ export function CompanySettingsPage() {
                         <label className="field-label">City / Province</label>
                         <div className="grid grid-cols-2 gap-2">
                             <input
+                                placeholder="e.g. Lalitpur"
                                 value={form.city}
                                 disabled={!canManage}
                                 onChange={(e) => setField('city', e.target.value)}
                                 className="input w-full"
                             />
                             <input
+                                placeholder="e.g. Bagmati"
                                 value={form.province}
                                 disabled={!canManage}
                                 onChange={(e) => setField('province', e.target.value)}
@@ -172,18 +180,19 @@ export function CompanySettingsPage() {
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                         {(
                             [
-                                ['quotation_prefix', 'Quotation'],
-                                ['sales_invoice_prefix', 'Sales Invoice'],
-                                ['purchase_invoice_prefix', 'Purchase Bill'],
-                                ['credit_note_prefix', 'Credit Note'],
-                                ['debit_note_prefix', 'Debit Note'],
-                                ['payment_prefix', 'Payment'],
-                                ['journal_entry_prefix', 'Journal Entry'],
+                                ['quotation_prefix', 'Quotation', 'QTN'],
+                                ['sales_invoice_prefix', 'Sales Invoice', 'INV'],
+                                ['purchase_invoice_prefix', 'Purchase Bill', 'BILL'],
+                                ['credit_note_prefix', 'Credit Note', 'CN'],
+                                ['debit_note_prefix', 'Debit Note', 'DN'],
+                                ['payment_prefix', 'Payment', 'PAY'],
+                                ['journal_entry_prefix', 'Journal Entry', 'JE'],
                             ] as const
-                        ).map(([key, label]) => (
+                        ).map(([key, label, ph]) => (
                             <div key={key}>
                                 <label className="field-label">{label}</label>
                                 <input
+                                    placeholder={ph}
                                     value={form[key]}
                                     disabled={!canManage}
                                     onChange={(e) => setField(key, e.target.value)}

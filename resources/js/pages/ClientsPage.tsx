@@ -74,70 +74,93 @@ export function ClientsPage() {
                         <h2>New Client</h2>
                         <p>Register domestic VAT/PAN customers or zero-rated foreign export accounts.</p>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                        <input
-                            required
-                            placeholder="Client Name"
-                            value={form.name}
-                            onChange={(e) => setForm({ ...form, name: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.client_type}
-                            onChange={(e) => {
-                                const ct = e.target.value;
-                                setForm({
-                                    ...form,
-                                    client_type: ct,
-                                    currency_code: ct === 'foreign_export' ? 'USD' : 'NPR',
-                                    country: ct === 'foreign_export' ? 'United States' : 'Nepal',
-                                });
-                            }}
-                            className="select"
-                        >
-                            <option value="domestic_b2b">Domestic B2B (VAT/PAN)</option>
-                            <option value="domestic_b2c">Domestic B2C</option>
-                            <option value="foreign_export">Foreign Export (0% VAT)</option>
-                        </select>
-                        <input
-                            placeholder="PAN / VAT (9 digits)"
-                            value={form.pan_number}
-                            onChange={(e) => setForm({ ...form, pan_number: e.target.value })}
-                            className="input"
-                        />
-                        <select
-                            value={form.currency_code}
-                            onChange={(e) => setForm({ ...form, currency_code: e.target.value })}
-                            className="select"
-                        >
-                            <option value="NPR">NPR</option>
-                            <option value="USD">USD</option>
-                            <option value="EUR">EUR</option>
-                            <option value="GBP">GBP</option>
-                            <option value="AUD">AUD</option>
-                        </select>
-                        <input
-                            type="email"
-                            placeholder="Email"
-                            value={form.email}
-                            onChange={(e) => setForm({ ...form, email: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            placeholder="Phone"
-                            value={form.phone}
-                            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                            className="input"
-                        />
-                        <input
-                            placeholder="Country"
-                            value={form.country}
-                            onChange={(e) => setForm({ ...form, country: e.target.value })}
-                            className="input"
-                        />
-                        <button type="submit" className="btn btn--primary">
-                            Add Client
-                        </button>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div className="md:col-span-4">
+                            <label className="field-label">Client / Company Name *</label>
+                            <input
+                                required
+                                placeholder="e.g. Himalayan Web Pvt. Ltd."
+                                value={form.name}
+                                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label">Client Classification *</label>
+                            <select
+                                value={form.client_type}
+                                onChange={(e) => {
+                                    const ct = e.target.value;
+                                    setForm({
+                                        ...form,
+                                        client_type: ct,
+                                        currency_code: ct === 'foreign_export' ? 'USD' : 'NPR',
+                                        country: ct === 'foreign_export' ? 'United States' : 'Nepal',
+                                    });
+                                }}
+                                className="select w-full"
+                            >
+                                <option value="domestic_b2b">Domestic B2B (VAT/PAN)</option>
+                                <option value="domestic_b2c">Domestic B2C</option>
+                                <option value="foreign_export">Foreign Export (0% VAT)</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">PAN / VAT (9 digits)</label>
+                            <input
+                                placeholder="e.g. 601234567"
+                                value={form.pan_number}
+                                onChange={(e) => setForm({ ...form, pan_number: e.target.value })}
+                                className="input font-mono w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <label className="field-label">Currency</label>
+                            <select
+                                value={form.currency_code}
+                                onChange={(e) => setForm({ ...form, currency_code: e.target.value })}
+                                className="select w-full"
+                            >
+                                <option value="NPR">NPR</option>
+                                <option value="USD">USD</option>
+                                <option value="EUR">EUR</option>
+                                <option value="GBP">GBP</option>
+                                <option value="AUD">AUD</option>
+                            </select>
+                        </div>
+                        <div className="md:col-span-4">
+                            <label className="field-label">Billing Email</label>
+                            <input
+                                type="email"
+                                placeholder="e.g. accounts@client.com"
+                                value={form.email}
+                                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Phone Number</label>
+                            <input
+                                placeholder="e.g. +977 9800000000"
+                                value={form.phone}
+                                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-3">
+                            <label className="field-label">Country</label>
+                            <input
+                                placeholder="e.g. Nepal"
+                                value={form.country}
+                                onChange={(e) => setForm({ ...form, country: e.target.value })}
+                                className="input w-full"
+                            />
+                        </div>
+                        <div className="md:col-span-2">
+                            <button type="submit" className="btn btn--primary w-full">
+                                Add Client
+                            </button>
+                        </div>
                     </div>
                 </form>
             )}
