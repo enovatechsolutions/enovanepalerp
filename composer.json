@@ -1,12 +1,12 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "enovatechsolutions/enovanepalerp",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
-    "keywords": ["laravel", "framework"],
-    "license": "MIT",
+    "description": "Open-source accounting, VAT, TDS and payroll for Nepali companies.",
+    "keywords": ["accounting", "erp", "nepal", "vat", "tds", "payroll", "laravel"],
+    "license": "AGPL-3.0-only",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4.1",
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0"
