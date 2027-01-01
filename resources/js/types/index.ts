@@ -234,6 +234,7 @@ export interface AttachmentRecord {
     file_name: string;
     mime_type: string | null;
     size_bytes: number;
+    uploaded_by: number | null;
     created_at: string;
     bill_shares?: BillShareRecord[];
 }
@@ -253,6 +254,7 @@ export interface SharedBillRecord {
     client?: { id: number; code: string; name: string; email: string | null } | null;
     creator?: { id: number; name: string } | null;
     attachments?: AttachmentRecord[];
+    can_delete: boolean;
 }
 
 export interface BillArchiveRow {
@@ -275,6 +277,7 @@ export interface BillArchiveRow {
     uploaded_by: string | null;
     uploaded_at: string | null;
     can_share: boolean;
+    can_delete: boolean;
     latest_share: {
         id: number;
         status: 'active' | 'expired' | 'revoked';

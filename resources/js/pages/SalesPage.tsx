@@ -702,7 +702,7 @@ export function SalesPage() {
                                                     />
                                                 </td>
                                                 <td className="r">
-                                                    {canShare && (
+                                                    {canShare && sb.can_delete && (
                                                         <button
                                                             type="button"
                                                             onClick={async () => {

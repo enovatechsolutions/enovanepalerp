@@ -47,6 +47,15 @@ class SharedBill extends Model
         return $this->morphMany(Attachment::class, 'attachable');
     }
 
+    /**
+     * Deleting a shared bill also deletes its attachments, so one file from someone else is enough to say no.
+     */
+    public function belongsOnlyTo(User $user): bool
+    {
+        return $this->created_by === $user->id
+            && $this->attachments->every(fn (Attachment $attachment): bool => $attachment->uploaded_by === $user->id);
+    }
+
     public function shares(): HasMany
     {
         return $this->hasMany(BillShare::class, 'shared_bill_id');

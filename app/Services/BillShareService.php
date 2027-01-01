@@ -349,8 +349,11 @@ class BillShareService
             ? PurchaseInvoice::with('vendor:id,name,pan_number')->whereIn('id', $purchaseIds)->get()->keyBy('id')
             : collect();
         $sharedMap = $sharedIds
-            ? SharedBill::with('client:id,name,email')->whereIn('id', $sharedIds)->get()->keyBy('id')
+            ? SharedBill::with(['client:id,name,email', 'attachments'])->whereIn('id', $sharedIds)->get()->keyBy('id')
             : collect();
+
+        $user = Auth::user();
+        $isAdmin = $user->hasRole('admin');
 
         $rows = [];
         $summary = [
@@ -365,6 +368,9 @@ class BillShareService
             if (! $row) {
                 continue;
             }
+
+            $row['can_delete'] = $row['source_type'] === 'shared_bill'
+                && ($isAdmin || $sharedMap->get($row['entity_id'])->belongsOnlyTo($user));
 
             if ($vatPeriod && ($row['bs_period'] ?? null) !== $vatPeriod) {
                 continue;

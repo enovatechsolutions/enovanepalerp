@@ -8,6 +8,7 @@ interface AuthContextValue {
     login: (email: string, password: string) => Promise<void>;
     logout: () => Promise<void>;
     hasPermission: (slug: string) => boolean;
+    isAdmin: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -49,14 +50,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     };
 
+    const isAdmin = user?.roles.some((r) => r.slug === 'admin') ?? false;
+
     const hasPermission = (slug: string) => {
         if (!user) return false;
-        if (user.roles.some((r) => r.slug === 'admin')) return true;
+        if (isAdmin) return true;
         return user.permissions.includes(slug);
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, login, logout, hasPermission }}>
+        <AuthContext.Provider value={{ user, loading, login, logout, hasPermission, isAdmin }}>
             {children}
         </AuthContext.Provider>
     );

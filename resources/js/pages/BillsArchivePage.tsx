@@ -326,7 +326,7 @@ export function BillsArchivePage() {
                                                     {row.latest_share ? 'Manage' : 'Share'}
                                                 </button>
                                             )}
-                                            {canShare && row.source_type === 'shared_bill' && (
+                                            {canShare && row.can_delete && (
                                                 <button
                                                     type="button"
                                                     onClick={() => deleteStandalone(row)}

@@ -17,6 +17,7 @@ use App\Models\PayrollStatutoryDeposit;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\SharedBill;
+use App\Models\User;
 use App\Models\VatReturn;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
@@ -61,6 +62,24 @@ class AttachmentController extends Controller
         BankStatement::class => ['view' => 'reconciliation.view', 'upload' => 'reconciliation.manage'],
         SharedBill::class => ['view' => 'bills.view_archive|sales.view', 'upload' => 'bills.share'],
     ];
+
+    /**
+     * Statuses in which a record is still being prepared, so uploaders may remove their own files.
+     * A type missing from here and from TYPES_WITHOUT_STATUS is final once created: only admins may delete.
+     */
+    private const DRAFT_STATUSES = [
+        SalesInvoice::class => [SalesInvoice::STATUS_DRAFT],
+        PurchaseInvoice::class => [PurchaseInvoice::STATUS_DRAFT],
+        Payment::class => [Payment::STATUS_PENDING_CLEARANCE],
+        JournalEntry::class => [JournalEntry::STATUS_DRAFT],
+        EmploymentContract::class => ['draft'],
+        VatReturn::class => ['draft'],
+        AdvanceTaxInstallment::class => ['pending'],
+        ExpenseClaim::class => [ExpenseClaim::STATUS_DRAFT],
+        BankStatement::class => [BankStatement::STATUS_OPEN],
+    ];
+
+    private const TYPES_WITHOUT_STATUS = [Employee::class, SharedBill::class];
 
     public function __construct(private readonly AuditLogger $auditLogger) {}
 
@@ -148,6 +167,7 @@ class AttachmentController extends Controller
     public function destroy(Request $request, Attachment $attachment): JsonResponse
     {
         $this->authorizeModelType($request, $attachment->attachable_type, 'upload');
+        $this->authorizeDeletion($request->user(), $attachment);
 
         DB::transaction(function () use ($attachment): void {
             $attachment->billShares()->delete();
@@ -166,6 +186,36 @@ class AttachmentController extends Controller
         });
 
         return response()->json(['message' => 'Attachment deleted.']);
+    }
+
+    /**
+     * Admins may delete any attachment except those on a finalized VAT return.
+     * Everyone else may delete only their own uploads, and only while the record is a draft.
+     */
+    private function authorizeDeletion(User $user, Attachment $attachment): void
+    {
+        $type = $attachment->attachable_type;
+        $status = $attachment->attachable?->status;
+
+        if ($type === VatReturn::class && $status === 'finalized') {
+            abort(422, 'Attachments on a finalized VAT return cannot be deleted.');
+        }
+
+        if ($user->hasRole('admin')) {
+            return;
+        }
+
+        if ($attachment->uploaded_by !== $user->id) {
+            abort(403, 'Only an administrator can delete attachments uploaded by another user.');
+        }
+
+        if (in_array($type, self::TYPES_WITHOUT_STATUS, true)) {
+            return;
+        }
+
+        if (! in_array($status, self::DRAFT_STATUSES[$type] ?? [], true)) {
+            abort(422, 'This record is no longer a draft, so only an administrator can delete its attachments.');
+        }
     }
 
     private function authorizeModelType(Request $request, string $modelClass, string $action): void

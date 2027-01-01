@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, Eye, Share2, Trash2, Upload } from 'lucide-react';
 import { apiRequest, ApiError, getAuthToken } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { AttachmentRecord } from '../types';
 import { AttachmentPreviewModal } from './AttachmentPreviewModal';
 import { ShareBillModal, ShareTargetAttachment } from './ShareBillModal';
@@ -39,6 +40,7 @@ export function AttachmentCell({
     shareContext,
     onUploaded,
 }: AttachmentCellProps) {
+    const { user, isAdmin } = useAuth();
     const [busy, setBusy] = useState(false);
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [previewAttachment, setPreviewAttachment] = useState<AttachmentRecord | null>(null);
@@ -149,7 +151,7 @@ export function AttachmentCell({
                                     ) : null}
                                 </button>
                             )}
-                            {canUpload && (
+                            {canUpload && (isAdmin || att.uploaded_by === user?.id) && (
                                 <button
                                     type="button"
                                     disabled={deletingId === att.id}

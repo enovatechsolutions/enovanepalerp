@@ -30,13 +30,16 @@ class BillShareController extends Controller
         ]);
     }
 
-    public function sharedBillsIndex(): JsonResponse
+    public function sharedBillsIndex(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $isAdmin = $user->hasRole('admin');
         $bills = SharedBill::with(['client:id,code,name,email', 'creator:id,name', 'attachments.billShares'])
             ->orderByDesc('bill_date')
             ->orderByDesc('id')
             ->get()
-            ->map(function (SharedBill $bill): SharedBill {
+            ->map(function (SharedBill $bill) use ($user, $isAdmin): SharedBill {
+                $bill->setAttribute('can_delete', $isAdmin || $bill->belongsOnlyTo($user));
                 foreach ($bill->attachments as $att) {
                     foreach ($att->billShares as $share) {
                         $share->setAttribute('status', $share->effectiveStatus());
@@ -76,8 +79,13 @@ class BillShareController extends Controller
         }
     }
 
-    public function destroySharedBill(SharedBill $sharedBill): JsonResponse
+    public function destroySharedBill(Request $request, SharedBill $sharedBill): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->hasRole('admin') && ! $sharedBill->belongsOnlyTo($user)) {
+            abort(403, 'Only an administrator can delete a shared bill created by another user or holding their attachments.');
+        }
+
         $this->service->deleteSharedBill($sharedBill);
 
         return response()->json(['message' => 'Shared bill and associated share links deleted.']);
