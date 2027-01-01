@@ -12,6 +12,7 @@ use App\Models\PayrollRun;
 use App\Models\PayrollStatutoryDeposit;
 use App\Services\PayrollReportService;
 use App\Services\PayrollService;
+use App\Support\IncomeTaxRules;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -143,13 +144,14 @@ class PayrollController extends Controller
             );
 
             $bank = BankAccount::find($validated['bank_account_id']);
+            $cashPaymentLimit = IncomeTaxRules::cashPaymentLimitOn($validated['payment_date']);
             $isCashOverLimit = (($bank && $bank->is_cash) || $validated['payment_method'] === 'cash')
-                && Money::gt((string) $validated['amount_npr'], '25000');
+                && Money::gt((string) $validated['amount_npr'], $cashPaymentLimit);
 
             return response()->json([
                 'data' => $payment,
                 'compliance_warning' => $isCashOverLimit
-                    ? 'IRD Sec 21 Warning: Cash salary disbursements above NPR 25,000 risk tax disallowance. Prefer Bank Transfer / ConnectIPS.'
+                    ? 'IRD Sec 21 Warning: Cash salary disbursements above NPR '.number_format((float) $cashPaymentLimit).' risk tax disallowance. Prefer Bank Transfer / ConnectIPS.'
                     : null,
             ], 201);
         } catch (InvalidArgumentException|LogicException $e) {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -73,6 +74,22 @@ class CreditNote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CreditNoteItem::class);
+    }
+
+    /**
+     * Zero-rated value of the note in NPR. Only the document currency amount is stored on the note itself.
+     */
+    public function baseZeroRatedAmount(): string
+    {
+        return Money::sum($this->items->where('tax_type_snapshot', TaxRate::TYPE_VAT_ZERO)->pluck('base_line_subtotal')->all(), 2);
+    }
+
+    /**
+     * Exempt value of the note in NPR. Only the document currency amount is stored on the note itself.
+     */
+    public function baseExemptAmount(): string
+    {
+        return Money::sum($this->items->where('tax_type_snapshot', TaxRate::TYPE_VAT_EXEMPT)->pluck('base_line_subtotal')->all(), 2);
     }
 
     public function journalEntry(): BelongsTo

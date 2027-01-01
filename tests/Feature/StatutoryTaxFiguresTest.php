@@ -1,0 +1,534 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Account;
+use App\Models\AttendanceLog;
+use App\Models\BankAccount;
+use App\Models\Client;
+use App\Models\Employee;
+use App\Models\EmployeeTaxDeclaration;
+use App\Models\FiscalPeriod;
+use App\Models\FiscalYear;
+use App\Models\PayrollItem;
+use App\Models\TaxRate;
+use App\Models\User;
+use App\Models\Vendor;
+use App\Services\CorporateTaxComputationService;
+use App\Services\NepalVatReportService;
+use App\Support\Money;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class StatutoryTaxFiguresTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const DATE_IN_FY_2082 = '2026-01-20';
+
+    private const DATE_IN_FY_2083 = '2026-11-30';
+
+    private User $accountant;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+        $this->accountant = User::where('email', 'accounts@example.test')->firstOrFail();
+    }
+
+    #[DataProvider('donationCapsByFiscalYear')]
+    public function test_d03_donation_cap_follows_the_fiscal_year(int $startBsYear, string $saleDate, string $expectedCap): void
+    {
+        $this->postInvoice($this->createClient('CL-DON'), $saleDate, 'domestic_taxable', 10000000);
+
+        $deductions = $this->computeD03($startBsYear, ['donation_amount_npr' => '350000'])['deductions'];
+
+        $this->assertSame($expectedCap, $deductions['sec12_donation_cap_npr']);
+        $this->assertSame($expectedCap, $deductions['sec12_donation_allowable_npr']);
+    }
+
+    /**
+     * @return array<string, array{int, string, string}>
+     */
+    public static function donationCapsByFiscalYear(): array
+    {
+        return [
+            'FY 2082/83 allows NPR 1 lakh' => [2082, self::DATE_IN_FY_2082, '100000.00'],
+            'FY 2083/84 allows NPR 3 lakh' => [2083, self::DATE_IN_FY_2083, '300000.00'],
+        ];
+    }
+
+    #[DataProvider('itExportConcessionsByFiscalYear')]
+    public function test_d03_it_export_concession_defaults_to_the_rate_of_the_fiscal_year(int $startBsYear, string $expectedPercent): void
+    {
+        $this->assertSame($expectedPercent, $this->computeD03($startBsYear)['tax_calculation']['it_export_concession_percent']);
+        $this->assertSame(
+            '20.00',
+            $this->computeD03($startBsYear, ['it_export_concession_percent' => '20'])['tax_calculation']['it_export_concession_percent'],
+        );
+    }
+
+    /**
+     * @return array<string, array{int, string}>
+     */
+    public static function itExportConcessionsByFiscalYear(): array
+    {
+        return [
+            'FY 2082/83' => [2082, '75.00'],
+            'FY 2083/84' => [2083, '50.00'],
+        ];
+    }
+
+    public function test_d03_export_income_is_net_of_export_credit_notes(): void
+    {
+        $this->postInvoice($this->createClient('CL-DOM'), self::DATE_IN_FY_2083, 'domestic_taxable', 10000000);
+        $export = $this->postInvoice($this->createClient('CL-EXP'), self::DATE_IN_FY_2083, 'export_zero_rated', 1000000);
+        $this->postCreditNote($export, 1000000);
+
+        $computation = $this->computeD03(2083);
+
+        $this->assertSame('0.00', $computation['accounting_summary']['export_revenue_npr']);
+        $this->assertSame('2500000.00', $computation['tax_calculation']['total_tax_liability_npr']);
+    }
+
+    #[DataProvider('cashPaymentsByFiscalYear')]
+    public function test_d03_adds_back_cash_payments_above_the_limit_of_the_fiscal_year(
+        int $startBsYear,
+        string $date,
+        int $amount,
+        string $expectedAddBack,
+    ): void {
+        $this->payVendorInCash($date, $amount);
+        $this->claimCashExpense($date, $amount);
+
+        $addBacks = $this->computeD03($startBsYear)['add_backs'];
+
+        $this->assertSame($expectedAddBack, $addBacks['sec21_cash_vendor_payments_over_25k_npr']);
+        $this->assertSame($expectedAddBack, $addBacks['sec21_reimbursement_disallowed_npr']);
+    }
+
+    /**
+     * @return array<string, array{int, string, int, string}>
+     */
+    public static function cashPaymentsByFiscalYear(): array
+    {
+        return [
+            'FY 2082/83 allows 30,000' => [2082, self::DATE_IN_FY_2082, 30000, '0.00'],
+            'FY 2082/83 disallows 60,000' => [2082, self::DATE_IN_FY_2082, 60000, '60000.00'],
+            'FY 2083/84 disallows 30,000' => [2083, self::DATE_IN_FY_2083, 30000, '30000.00'],
+        ];
+    }
+
+    public function test_cash_payment_warning_uses_the_limit_of_the_payment_date(): void
+    {
+        $this->assertNull($this->payVendorInCash(self::DATE_IN_FY_2082, 30000)->json('compliance_warning'));
+        $this->assertStringContainsString(
+            'NPR 50,000',
+            (string) $this->payVendorInCash(self::DATE_IN_FY_2082, 60000)->json('compliance_warning'),
+        );
+        $this->assertStringContainsString(
+            'NPR 25,000',
+            (string) $this->payVendorInCash(self::DATE_IN_FY_2083, 30000)->json('compliance_warning'),
+        );
+    }
+
+    public function test_cash_salary_warning_uses_the_limit_of_the_payment_date(): void
+    {
+        $payrollRun = $this->generatePayroll($this->createEmployeeWithContract(), '2083-04');
+        $this->approvePayroll($payrollRun);
+        $payInCash = fn (string $date): ?string => $this->api('POST', "/payroll-items/{$payrollRun->json('data.items.0.id')}/pay", [
+            'bank_account_id' => BankAccount::where('currency_code', 'NPR')->firstOrFail()->id,
+            'payment_date' => $date,
+            'amount_npr' => 30000,
+            'payment_method' => 'cash',
+        ])->assertCreated()->json('compliance_warning');
+
+        $this->assertNull($payInCash(self::DATE_IN_FY_2082));
+        $this->assertStringContainsString('NPR 25,000', (string) $payInCash(self::DATE_IN_FY_2083));
+    }
+
+    public function test_full_year_salary_tax_with_festival_allowance_equals_the_tax_due_for_the_year(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        $periods = FiscalPeriod::whereRelation('fiscalYear', 'start_bs_year', 2083)->orderBy('sequence')->get();
+
+        foreach ($periods as $period) {
+            $this->approvePayroll($this->generatePayroll($employee, $period->period_code, includeFestival: $period->bs_month === 6));
+        }
+
+        $items = PayrollItem::where('employee_id', $employee->id)->orderBy('id')->get();
+
+        // 1,300,000 for the year: 1% of 1,000,000 + 10% of 300,000
+        $this->assertSame('1300000.00', Money::sum($items->pluck('gross_salary_npr')->all()));
+        $this->assertSame('40000.00', Money::sum($items->pluck('income_tax_tds_npr')->all()));
+        $this->assertSame(['2500.0000', '2500.0000', '3500.0000'], $items->take(3)->pluck('income_tax_tds_npr')->all());
+
+        $heads = $periods->map(fn (FiscalPeriod $period) => $this->assessedByRevenueHead($period->period_code));
+        $this->assertSame('10000.00', Money::sum($heads->pluck('11211')->all()));
+        $this->assertSame('30000.00', Money::sum($heads->pluck('11112')->all()));
+    }
+
+    public function test_overtime_is_taxed_once_and_not_as_twelve_months_of_overtime(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        $contractId = $employee->contracts()->value('id');
+        $firstDay = FiscalPeriod::where('period_code', '2083-04')->firstOrFail()->start_date->toDateString();
+
+        $this->api('POST', '/attendance', ['entries' => [[
+            'employee_id' => $employee->id,
+            'employment_contract_id' => $contractId,
+            'work_date' => $firstDay,
+            'hours_worked' => 8,
+            'overtime_hours' => 4,
+            'status' => 'present',
+        ]]])->assertCreated();
+        $this->api('POST', '/attendance/approve', [
+            'attendance_log_ids' => AttendanceLog::where('employee_id', $employee->id)->pluck('id')->all(),
+            'decision' => 'approved',
+        ])->assertOk();
+
+        $item = $this->generatePayroll($employee, '2083-04')->json('data.items.0');
+
+        $this->assertTrue(Money::gt($item['overtime_pay_npr'], '0'));
+        $this->assertSame(
+            Money::add('1200000', $item['overtime_pay_npr'], 4),
+            $item['annualized_taxable_income_npr'],
+        );
+    }
+
+    public function test_employee_joining_mid_year_is_taxed_on_the_months_left_in_the_year(): void
+    {
+        $employee = $this->createEmployeeWithContract(['start_date' => '2027-01-14']);
+
+        $item = $this->generatePayroll($employee, '2083-10')->json('data.items.0');
+
+        // Magh to Ashadh is six months: 600,000 at 1% = 6,000 for the year
+        $this->assertSame('600000.0000', $item['annualized_taxable_income_npr']);
+        $this->assertSame('1000.0000', $item['income_tax_tds_npr']);
+    }
+
+    public function test_first_payroll_run_mid_year_counts_earlier_months_of_the_contract(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+
+        $item = $this->generatePayroll($employee, '2083-08')->json('data.items.0');
+
+        $this->assertSame('1200000.0000', $item['annualized_taxable_income_npr']);
+        $this->assertSame('2500.0000', $item['income_tax_tds_npr']);
+    }
+
+    public function test_employer_borne_tax_still_reaches_the_net_target_in_a_festival_month(): void
+    {
+        $employee = $this->createEmployeeWithContract(['employer_bears_tax' => true]);
+        $this->approvePayroll($this->generatePayroll($employee, '2083-04'));
+
+        $item = $this->generatePayroll($employee, '2083-06', includeFestival: true)->json('data.items.0');
+
+        $this->assertSame('200000.0000', $item['net_salary_payable_npr']);
+        $this->assertTrue(Money::lt($item['income_tax_tds_npr'], '5000'));
+    }
+
+    public function test_retirement_deduction_is_limited_to_five_lakh(): void
+    {
+        $employee = $this->createEmployeeWithContract([
+            'monthly_gross_salary' => 500000,
+            'basic_salary' => 500000,
+            'apply_ssf' => true,
+        ]);
+
+        $item = $this->generatePayroll($employee, '2083-04')->json('data.items.0');
+
+        // Employee SSF is 660,000 for the year, of which 500,000 is deductible
+        $this->assertSame('5500000.0000', $item['annualized_taxable_income_npr']);
+    }
+
+    public function test_declared_deductions_are_limited_to_one_third_of_income_and_the_insurance_cap(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        EmployeeTaxDeclaration::create([
+            'employee_id' => $employee->id,
+            'fiscal_year_id' => FiscalYear::where('start_bs_year', 2083)->firstOrFail()->id,
+            'approved_retirement_deduction_npr' => '450000',
+            'life_insurance_deduction_npr' => '100000',
+            'declaration_date' => '2026-07-17',
+        ]);
+
+        $item = $this->generatePayroll($employee, '2083-04')->json('data.items.0');
+
+        // 1,200,000 less one third (400,000) less life insurance (40,000)
+        $this->assertSame('760000.0000', $item['annualized_taxable_income_npr']);
+    }
+
+    public function test_etds_rows_split_salary_tax_between_social_security_and_remuneration_tax(): void
+    {
+        $employee = $this->createEmployeeWithContract();
+        $this->approvePayroll($this->generatePayroll($employee, '2083-05'));
+
+        $rows = collect($this->api('GET', '/vat-reports/ird-portal-summary?vat_period=2083-05')->assertOk()->json('data.etds_rows'))
+            ->map(fn (array $row) => [$row['revenue_code'], $row['payment_amount_npr'], $row['tds_amount_npr']]);
+
+        $this->assertSame([
+            ['11211', '83333.33', '833.33'],
+            ['11112', '16666.67', '1666.67'],
+        ], $rows->all());
+    }
+
+    public function test_credit_notes_reduce_export_and_exempt_sales_in_the_register_and_annex_13(): void
+    {
+        $client = $this->createClient('CL-CN');
+        foreach (['export_zero_rated', 'exempt'] as $supplyType) {
+            $this->postCreditNote($this->postInvoice($client, self::DATE_IN_FY_2083, $supplyType, 100000), 40000);
+        }
+
+        $totals = app(NepalVatReportService::class)->schedule9SalesRegister('2083-08')['totals'];
+        $this->assertSame('60000.00', $totals['zero_rated_export_npr']);
+        $this->assertSame('60000.00', $totals['exempt_sales_npr']);
+        $this->assertSame('120000.00', $totals['total_sales_npr']);
+
+        $annexRow = $this->annex13()['customers'][0];
+        $this->assertSame('120000.00', $annexRow['exempt_or_zero_npr']);
+        $this->assertSame('120000.00', $annexRow['total_transaction_npr']);
+    }
+
+    public function test_debit_notes_reduce_exempt_purchases_in_the_register_and_annex_13(): void
+    {
+        $vendor = $this->createVendor();
+        $exemptRateId = TaxRate::where('tax_type', TaxRate::TYPE_VAT_EXEMPT)->firstOrFail()->id;
+        $billId = $this->postBill($vendor, self::DATE_IN_FY_2083, ['unit_price' => 50000, 'tax_rate_id' => $exemptRateId]);
+        $this->postDebitNote($billId, ['unit_price' => 20000, 'tax_rate_id' => $exemptRateId]);
+
+        $totals = app(NepalVatReportService::class)->schedule8PurchaseRegister('2083-08')['totals'];
+        $this->assertSame('30000.00', $totals['exempt_purchase_npr']);
+        $this->assertSame('30000.00', $totals['total_purchase_npr']);
+
+        $annexRow = $this->annex13()['suppliers'][0];
+        $this->assertSame('30000.00', $annexRow['exempt_or_zero_npr']);
+        $this->assertSame('30000.00', $annexRow['total_transaction_npr']);
+    }
+
+    public function test_annex_13_removes_non_claimable_vat_of_debit_notes(): void
+    {
+        $nonClaimable = ['unit_price' => 10000, 'vat_claimability' => 'none'];
+        $billId = $this->postBill($this->createVendor(), self::DATE_IN_FY_2083, $nonClaimable);
+        $this->postDebitNote($billId, $nonClaimable);
+
+        $this->assertSame([], $this->annex13()['suppliers']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function api(string $method, string $path, array $data = []): TestResponse
+    {
+        return $this->actingAs($this->accountant, 'sanctum')->json($method, "/api/v1{$path}", $data);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $overrides
+     * @return array<string, mixed>
+     */
+    private function computeD03(int $startBsYear, ?array $overrides = null): array
+    {
+        $fiscalYearId = FiscalYear::where('start_bs_year', $startBsYear)->firstOrFail()->id;
+
+        return app(CorporateTaxComputationService::class)->compute($fiscalYearId, $overrides);
+    }
+
+    /**
+     * @return array{customers: array<int, array<string, mixed>>, suppliers: array<int, array<string, mixed>>}
+     */
+    private function annex13(): array
+    {
+        $fiscalYearId = FiscalYear::where('start_bs_year', 2083)->firstOrFail()->id;
+
+        return $this->api('GET', "/reports/annex-13?fiscal_year_id={$fiscalYearId}")->assertOk()->json('data');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function assessedByRevenueHead(string $vatPeriod): array
+    {
+        return collect($this->api('GET', "/vat-reports/ird-portal-summary?vat_period={$vatPeriod}")->assertOk()->json('data.voucher_summary'))
+            ->mapWithKeys(fn (array $row) => [strtok($row['revenue_head'], ' ') => $row['total_assessed_npr']])
+            ->all();
+    }
+
+    private function createClient(string $code): Client
+    {
+        return Client::create([
+            'code' => $code,
+            'name' => "Client {$code}",
+            'client_type' => 'domestic_b2b',
+            'pan_number' => '600112233',
+            'country' => 'Nepal',
+            'currency_code' => 'NPR',
+        ]);
+    }
+
+    private function createVendor(): Vendor
+    {
+        return Vendor::firstOrCreate(['code' => 'VN-STAT'], [
+            'name' => 'Statutory Test Vendor',
+            'vendor_type' => 'local_vat',
+            'is_vat_registered' => true,
+            'pan_number' => '600223344',
+            'country' => 'Nepal',
+            'currency_code' => 'NPR',
+        ]);
+    }
+
+    private function postInvoice(Client $client, string $date, string $supplyType, int $amount): int
+    {
+        return $this->api('POST', '/sales-invoices', [
+            'client_id' => $client->id,
+            'invoice_date' => $date,
+            'supply_type' => $supplyType,
+            'post_immediately' => true,
+            'items' => [['description' => 'Services', 'quantity' => 1, 'unit_price' => $amount]],
+        ])->assertCreated()->json('data.id');
+    }
+
+    private function postCreditNote(int $invoiceId, int $amount): void
+    {
+        $this->api('POST', '/credit-notes', [
+            'sales_invoice_id' => $invoiceId,
+            'note_date' => self::DATE_IN_FY_2083,
+            'reason' => 'Refund',
+            'items' => [['description' => 'Refund', 'quantity' => 1, 'unit_price' => $amount]],
+        ])->assertCreated();
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private function postBill(Vendor $vendor, string $date, array $line): int
+    {
+        return $this->api('POST', '/purchase-invoices', [
+            'vendor_id' => $vendor->id,
+            'vendor_invoice_number' => 'BILL-'.fake()->unique()->numberBetween(1000, 999999),
+            'bill_date' => $date,
+            'purchase_type' => 'local',
+            'post_immediately' => true,
+            'items' => [$this->expenseLine($line)],
+        ])->assertCreated()->json('data.id');
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private function postDebitNote(int $billId, array $line): void
+    {
+        $this->api('POST', '/debit-notes', [
+            'purchase_invoice_id' => $billId,
+            'note_date' => self::DATE_IN_FY_2083,
+            'reason' => 'Returned',
+            'items' => [$this->expenseLine($line)],
+        ])->assertCreated();
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     * @return array<string, mixed>
+     */
+    private function expenseLine(array $line): array
+    {
+        return [
+            'description' => 'Supplies',
+            'quantity' => 1,
+            'expense_account_id' => Account::where('code', '5120')->firstOrFail()->id,
+            ...$line,
+        ];
+    }
+
+    private function payVendorInCash(string $date, int $amount): TestResponse
+    {
+        $exemptRateId = TaxRate::where('tax_type', TaxRate::TYPE_VAT_EXEMPT)->firstOrFail()->id;
+        $billId = $this->postBill($this->createVendor(), $date, ['unit_price' => $amount, 'tax_rate_id' => $exemptRateId]);
+
+        return $this->api('POST', '/payments/disbursements', [
+            'vendor_id' => $this->createVendor()->id,
+            'bank_account_id' => BankAccount::where('currency_code', 'NPR')->firstOrFail()->id,
+            'payment_date' => $date,
+            'payment_method' => 'cash',
+            'allocations' => [['purchase_invoice_id' => $billId, 'cash_amount' => $amount]],
+        ])->assertCreated();
+    }
+
+    private function claimCashExpense(string $date, int $amount): void
+    {
+        $this->api('POST', '/expense-claims', [
+            'claim_type' => 'employee_reimbursement',
+            'employee_id' => Employee::create(['employee_code' => 'EMP-CASH', 'full_name' => 'Cash Claimant'])->id,
+            'claim_date' => $date,
+            'title' => 'Cash purchase',
+            'approve_immediately' => true,
+            'items' => [[
+                'expense_account_id' => Account::where('code', '5110')->firstOrFail()->id,
+                'vendor_name' => 'Cash Vendor',
+                'vendor_pan' => '600998877',
+                'expense_date' => $date,
+                'invoice_type' => 'pan_bill',
+                'payment_method_by_claimant' => 'cash',
+                'description' => 'Site materials',
+                'subtotal_npr' => $amount,
+            ]],
+        ])->assertCreated();
+    }
+
+    /**
+     * @param  array<string, mixed>  $contract
+     */
+    private function createEmployeeWithContract(array $contract = []): Employee
+    {
+        $employee = Employee::create([
+            'employee_code' => 'EMP-STAT',
+            'full_name' => 'Salaried Employee',
+            'gender' => 'male',
+            'marital_status' => 'single',
+            'pan_number' => '123456789',
+            'is_pan_registered' => true,
+            'ssf_registration_status' => 'not_registered',
+        ]);
+
+        $this->api('POST', '/employment-contracts', [
+            'employee_id' => $employee->id,
+            'employment_type' => 'full_time',
+            'employment_basis' => 'monthly_salary',
+            'job_title' => 'Engineer',
+            'start_date' => '2026-07-17',
+            'working_hours_per_week' => 40,
+            'working_days_per_week' => 5,
+            'payment_frequency' => 'monthly',
+            'monthly_gross_salary' => 100000,
+            'basic_salary' => 100000,
+            'allowance_amount' => 0,
+            'festival_allowance_eligible' => true,
+            'salary_expense_account_id' => Account::where('code', '5100')->firstOrFail()->id,
+            ...$contract,
+        ])->assertCreated();
+
+        return $employee;
+    }
+
+    private function generatePayroll(Employee $employee, string $periodCode, bool $includeFestival = false): TestResponse
+    {
+        $period = FiscalPeriod::where('period_code', $periodCode)->firstOrFail();
+
+        return $this->api('POST', '/payroll-runs', [
+            'fiscal_period_id' => $period->id,
+            'run_date' => $period->end_date->toDateString(),
+            'employee_ids' => [$employee->id],
+            'include_festival_allowance' => $includeFestival,
+        ])->assertCreated();
+    }
+
+    private function approvePayroll(TestResponse $payrollRun): void
+    {
+        $this->api('POST', "/payroll-runs/{$payrollRun->json('data.id')}/approve")->assertOk();
+    }
+}

@@ -7,6 +7,7 @@ use App\Models\BankAccount;
 use App\Models\Payment;
 use App\Models\TdsEntry;
 use App\Services\PaymentService;
+use App\Support\IncomeTaxRules;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -90,14 +91,15 @@ class PaymentController extends Controller
         try {
             $payment = $this->paymentService->recordVendorPayment($validated);
             $bank = BankAccount::find($validated['bank_account_id']);
+            $cashPaymentLimit = IncomeTaxRules::cashPaymentLimitOn($payment->payment_date->toDateString());
             $isCashOverLimit = $payment->status === Payment::STATUS_POSTED
                 && (($bank && $bank->is_cash) || (($validated['payment_method'] ?? 'bank_transfer') === 'cash'))
-                && Money::gt((string) $payment->base_net_cash_npr, '25000');
+                && Money::gt((string) $payment->base_net_cash_npr, $cashPaymentLimit);
 
             return response()->json([
                 'data' => $payment,
                 'compliance_warning' => $isCashOverLimit
-                    ? 'IRD Sec 21 Warning: Single cash payments above NPR 25,000 may be disallowed for income tax deduction. Prefer Bank Transfer, Cheque, or ConnectIPS.'
+                    ? 'IRD Sec 21 Warning: Single cash payments above NPR '.number_format((float) $cashPaymentLimit).' may be disallowed for income tax deduction. Prefer Bank Transfer, Cheque, or ConnectIPS.'
                     : null,
             ], 201);
         } catch (InvalidArgumentException|LogicException $e) {

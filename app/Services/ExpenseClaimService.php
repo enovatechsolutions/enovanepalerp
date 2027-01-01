@@ -15,6 +15,7 @@ use App\Models\TdsCategory;
 use App\Models\TdsEntry;
 use App\Models\Vendor;
 use App\Support\BikramSambatCalendar;
+use App\Support\IncomeTaxRules;
 use App\Support\Money;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -23,8 +24,6 @@ use LogicException;
 
 class ExpenseClaimService
 {
-    public const CASH_DEDUCTION_LIMIT_NPR = '25000.00';
-
     public const PAN_INVOICE_LIMIT_NPR = '2000.00';
 
     public const ABBREVIATED_INVOICE_LIMIT_NPR = '10000.00';
@@ -321,8 +320,9 @@ class ExpenseClaimService
             $isCashSettlement = $bank->is_cash || $paymentMethod === 'cash';
 
             $complianceWarning = null;
-            if ($isCashSettlement && Money::gt($amount, self::CASH_DEDUCTION_LIMIT_NPR)) {
-                $complianceWarning = 'IRD Sec 21(2) Warning: Cash settlements above NPR 25,000 lack a formal banking trail and create audit risk. Use Bank Transfer, Cheque, or ConnectIPS.';
+            $cashPaymentLimit = IncomeTaxRules::cashPaymentLimitOn((string) $data['settlement_date']);
+            if ($isCashSettlement && Money::gt($amount, $cashPaymentLimit)) {
+                $complianceWarning = 'IRD Sec 21(2) Warning: Cash settlements above NPR '.number_format((float) $cashPaymentLimit).' lack a formal banking trail and create audit risk. Use Bank Transfer, Cheque, or ConnectIPS.';
             } elseif ($locked->claim_type === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT && $isCashSettlement) {
                 $complianceWarning = 'IRD Audit Advisory: Repayments to a Director (Due to Director) should ideally use a verifiable banking channel (Cheque / Bank Transfer / ConnectIPS) for clean source-of-funds tracing.';
             }
@@ -570,21 +570,23 @@ class ExpenseClaimService
                 ];
             }
 
-            // ITA 2058 Sec 21(2): Cash payments > NPR 25,000 disallowed unless statutory exception applies
-            if ($paymentMethod === 'cash' && Money::gt($grossAmount, self::CASH_DEDUCTION_LIMIT_NPR) && $cashException === null) {
+            // ITA 2058 Sec 21(2): Cash payments above the limit of the fiscal year disallowed unless statutory exception applies
+            $cashPaymentLimit = IncomeTaxRules::cashPaymentLimitOn($expenseDate);
+            $cashPaymentLimitLabel = 'NPR '.number_format((float) $cashPaymentLimit);
+            if ($paymentMethod === 'cash' && Money::gt($grossAmount, $cashPaymentLimit) && $cashException === null) {
                 $isTaxDeductible = false;
                 $lineFlags[] = [
                     'code' => 'CASH_OVER_25000',
                     'severity' => 'error',
-                    'message' => 'ITA 2058 Sec 21(2): Cash payment exceeds NPR 25,000 without a banking channel or statutory exception — disallowed for tax deduction.',
+                    'message' => "ITA 2058 Sec 21(2): Cash payment exceeds {$cashPaymentLimitLabel} without a banking channel or statutory exception — disallowed for tax deduction.",
                 ];
             }
 
-            if ($claimType === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT && $directorFundSource === 'personal_cash' && Money::gt($grossAmount, self::CASH_DEDUCTION_LIMIT_NPR)) {
+            if ($claimType === ExpenseClaim::TYPE_DIRECTOR_PERSONAL_PAYMENT && $directorFundSource === 'personal_cash' && Money::gt($grossAmount, $cashPaymentLimit)) {
                 $lineFlags[] = [
                     'code' => 'DIRECTOR_CASH_SOURCE',
                     'severity' => 'warning',
-                    'message' => 'IRD Audit Risk: Director cash injection > NPR 25,000 requires documented source-of-funds proof to avoid unexplained credit scrutiny.',
+                    'message' => "IRD Audit Risk: Director cash injection > {$cashPaymentLimitLabel} requires documented source-of-funds proof to avoid unexplained credit scrutiny.",
                 ];
             }
 

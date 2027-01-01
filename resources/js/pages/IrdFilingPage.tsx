@@ -150,6 +150,10 @@ interface TaxComputationPayload {
         sec98_extended_bs: string;
         sec98_extended_ad: string;
     };
+    statutory_limits: {
+        sec12_donation_fixed_cap_npr: string;
+        sec21_cash_payment_limit_npr: string;
+    };
     accounting_summary: {
         total_revenue_npr: string;
         export_revenue_npr: string;
@@ -1388,7 +1392,10 @@ export function IrdFilingPage() {
                                         <td className="r font-mono">{formatMoney(d03.add_backs.sec21_reimbursement_disallowed_npr)}</td>
                                     </tr>
                                     <tr>
-                                        <td className="muted pl-6">Add: Sec 21(2) Cash Vendor Disbursements &gt; NPR 25,000</td>
+                                        <td className="muted pl-6">
+                                            Add: Sec 21(2) Cash Vendor Disbursements &gt; NPR{' '}
+                                            {formatMoney(d03.statutory_limits.sec21_cash_payment_limit_npr)}
+                                        </td>
                                         <td className="r font-mono">{formatMoney(d03.add_backs.sec21_cash_vendor_payments_over_25k_npr)}</td>
                                     </tr>
                                     <tr>
@@ -1442,7 +1449,8 @@ export function IrdFilingPage() {
                                     </tr>
                                     <tr>
                                         <td className="muted pl-6">
-                                            Less: Sec 12 Donations (Cap lower of 5% ATI or 1,00,000:{' '}
+                                            Less: Sec 12 Donations (Cap lower of 5% ATI or{' '}
+                                            {formatMoney(d03.statutory_limits.sec12_donation_fixed_cap_npr)}:{' '}
                                             {formatMoney(d03.deductions.sec12_donation_cap_npr)})
                                         </td>
                                         <td className="r font-mono text-emerald-700">
@@ -1793,7 +1801,9 @@ export function IrdFilingPage() {
                                     <tr>
                                         <td className="font-semibold">Vendor PAN / Cash Deduction Limits</td>
                                         <td className="muted">ITA Sec 21(1)(d2) &amp; 21(2)</td>
-                                        <td className="font-mono font-bold">PAN &gt; 2,000 · Cash &le; 25,000</td>
+                                        <td className="font-mono font-bold">
+                                            PAN &gt; 2,000 · Cash &le; 25,000 (50,000 before FY 2083/84)
+                                        </td>
                                         <td>Reimbursements, Director Payments, Vendor Payments &amp; D-03</td>
                                     </tr>
                                     <tr>
@@ -1805,7 +1815,9 @@ export function IrdFilingPage() {
                                     <tr>
                                         <td className="font-semibold">Approved Donations Cap</td>
                                         <td className="muted">ITA Sec 12</td>
-                                        <td className="font-mono font-bold">Lower of 5% ATI or NPR 1,00,000</td>
+                                        <td className="font-mono font-bold">
+                                            Lower of 5% ATI or NPR 3,00,000 (1,00,000 before FY 2083/84)
+                                        </td>
                                         <td>D-03 Tax Computation</td>
                                     </tr>
                                     <tr>

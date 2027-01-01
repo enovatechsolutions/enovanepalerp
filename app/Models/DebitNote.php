@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -77,6 +78,14 @@ class DebitNote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(DebitNoteItem::class);
+    }
+
+    /**
+     * Value of the note in NPR that carried no VAT, which purchase bills report as exempt.
+     */
+    public function baseExemptAmount(): string
+    {
+        return Money::sum($this->items->where('tax_type_snapshot', '!=', TaxRate::TYPE_VAT_STANDARD)->pluck('base_line_subtotal')->all(), 2);
     }
 
     public function journalEntry(): BelongsTo

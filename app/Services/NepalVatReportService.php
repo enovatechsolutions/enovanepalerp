@@ -46,7 +46,7 @@ class NepalVatReportService
             ->orderBy('id')
             ->get();
 
-        $creditNotes = CreditNote::with(['client:id,name,pan_number', 'salesInvoice:id,invoice_number'])
+        $creditNotes = CreditNote::with(['client:id,name,pan_number', 'salesInvoice:id,invoice_number', 'items'])
             ->where('vat_period', $vatPeriod)
             ->where('status', 'posted')
             ->orderBy('note_date')
@@ -84,8 +84,8 @@ class NepalVatReportService
                 'buyer_name' => $cn->client->name,
                 'buyer_pan' => $cn->client->pan_number,
                 'total_sales_npr' => '-'.Money::round($cn->base_grand_total, 2),
-                'exempt_sales_npr' => '0.00',
-                'zero_rated_export_npr' => '0.00',
+                'exempt_sales_npr' => Money::sub('0', $cn->baseExemptAmount(), 2),
+                'zero_rated_export_npr' => Money::sub('0', $cn->baseZeroRatedAmount(), 2),
                 'taxable_sales_npr' => '-'.Money::round($cn->base_taxable_amount, 2),
                 'output_vat_npr' => '-'.Money::round($cn->base_vat_amount, 2),
                 'remarks' => "Ref: {$cn->salesInvoice->invoice_number} — {$cn->reason}",
@@ -118,7 +118,7 @@ class NepalVatReportService
             ->orderBy('id')
             ->get();
 
-        $debitNotes = DebitNote::with(['vendor:id,name,pan_number', 'purchaseInvoice:id,bill_number,is_reverse_charge'])
+        $debitNotes = DebitNote::with(['vendor:id,name,pan_number', 'purchaseInvoice:id,bill_number,is_reverse_charge', 'items'])
             ->where('vat_period', $vatPeriod)
             ->where('status', 'posted')
             ->orderBy('note_date')
@@ -157,7 +157,12 @@ class NepalVatReportService
         }
 
         foreach ($debitNotes as $dn) {
-            $grossAdj = Money::add($dn->base_taxable_amount, Money::add($dn->base_claimable_vat_amount, $dn->base_non_claimable_vat_amount, 2), 2);
+            $grossAdj = Money::sum([
+                $dn->base_taxable_amount,
+                $dn->baseExemptAmount(),
+                $dn->base_claimable_vat_amount,
+                $dn->base_non_claimable_vat_amount,
+            ], 2);
             $rows[] = [
                 'sno' => $sno++,
                 'doc_type' => 'Debit Note',
@@ -170,7 +175,7 @@ class NepalVatReportService
                 'is_import' => false,
                 'is_reverse_charge' => $dn->purchaseInvoice->is_reverse_charge,
                 'total_purchase_npr' => '-'.$grossAdj,
-                'exempt_purchase_npr' => '0.00',
+                'exempt_purchase_npr' => Money::sub('0', $dn->baseExemptAmount(), 2),
                 'taxable_purchase_npr' => '-'.Money::round($dn->base_taxable_amount, 2),
                 'total_input_vat_npr' => '-'.Money::round(Money::add($dn->base_claimable_vat_amount, $dn->base_non_claimable_vat_amount, 2), 2),
                 'claimable_input_vat_npr' => '-'.Money::round($dn->base_claimable_vat_amount, 2),
@@ -524,7 +529,8 @@ class NepalVatReportService
                 ->where('status', SalesInvoice::STATUS_POSTED)
                 ->whereBetween('invoice_date', [$from, $to])
                 ->get();
-            $credits = CreditNote::where('client_id', $client->id)
+            $credits = CreditNote::with('items')
+                ->where('client_id', $client->id)
                 ->where('status', 'posted')
                 ->whereBetween('note_date', [$from, $to])
                 ->get();
@@ -539,10 +545,14 @@ class NepalVatReportService
                 Money::sum($credits->pluck('base_taxable_amount')->all(), 2),
                 2
             );
-            $exemptOrZero = Money::sum([
-                Money::sum($invoices->pluck('base_exempt_amount')->all(), 2),
-                Money::sum($invoices->pluck('base_zero_rated_amount')->all(), 2),
-            ], 2);
+            $exemptOrZero = Money::sub(
+                Money::sum([
+                    Money::sum($invoices->pluck('base_exempt_amount')->all(), 2),
+                    Money::sum($invoices->pluck('base_zero_rated_amount')->all(), 2),
+                ], 2),
+                Money::sum($credits->flatMap(fn (CreditNote $note) => [$note->baseExemptAmount(), $note->baseZeroRatedAmount()])->all(), 2),
+                2
+            );
             $vat = Money::sub(
                 Money::sum($invoices->pluck('base_vat_amount')->all(), 2),
                 Money::sum($credits->pluck('base_vat_amount')->all(), 2),
@@ -576,7 +586,8 @@ class NepalVatReportService
                 ->where('status', PurchaseInvoice::STATUS_POSTED)
                 ->whereBetween('bill_date', [$from, $to])
                 ->get();
-            $debits = DebitNote::where('vendor_id', $vendor->id)
+            $debits = DebitNote::with('items')
+                ->where('vendor_id', $vendor->id)
                 ->where('status', 'posted')
                 ->whereBetween('note_date', [$from, $to])
                 ->get();
@@ -591,10 +602,14 @@ class NepalVatReportService
                 Money::sum($debits->pluck('base_taxable_amount')->all(), 2),
                 2
             );
-            $exempt = Money::sum($bills->pluck('base_exempt_amount')->all(), 2);
+            $exempt = Money::sub(
+                Money::sum($bills->pluck('base_exempt_amount')->all(), 2),
+                Money::sum($debits->map(fn (DebitNote $note) => $note->baseExemptAmount())->all(), 2),
+                2
+            );
             $vat = Money::sub(
                 Money::sum($bills->pluck('base_input_vat_total')->all(), 2),
-                Money::sum($debits->pluck('base_claimable_vat_amount')->all(), 2),
+                Money::sum($debits->flatMap(fn (DebitNote $note) => [$note->base_claimable_vat_amount, $note->base_non_claimable_vat_amount])->all(), 2),
                 2
             );
             $totalGross = Money::sum([$taxable, $exempt, $vat], 2);
@@ -707,36 +722,36 @@ class NepalVatReportService
         $sno = 1;
 
         foreach ($payrollItems as $item) {
-            $snapshot = is_array($item->tax_calculation_snapshot) ? $item->tax_calculation_snapshot : [];
-            $slabs = $snapshot['slab_breakdown'] ?? [];
-            $isPureSst = count($slabs) === 1 && Money::eq((string) ($slabs[0]['rate_percent'] ?? '0'), '1');
-            $revenueCode = $isPureSst ? '11211' : '11112';
-            $revenueHead = $isPureSst
-                ? '11211 — Social Security Tax (1% Salary SST)'
-                : '11112 — Remuneration / Salary Income Tax (e-TDS)';
+            $split = $item->salaryTaxSplit();
+            $sst11211Total = Money::add($sst11211Total, $split['sst_tax_npr'], 2);
+            $remun11112Total = Money::add($remun11112Total, $split['remuneration_tax_npr'], 2);
 
-            $tdsAmt = Money::round($item->income_tax_tds_npr, 2);
-            if ($isPureSst) {
-                $sst11211Total = Money::add($sst11211Total, $tdsAmt, 2);
-            } else {
-                $remun11112Total = Money::add($remun11112Total, $tdsAmt, 2);
-            }
-
-            $etdsRows[] = [
-                'sno' => $sno++,
-                'source_category' => 'Salary Payroll',
-                'source_ref' => $item->payrollRun->payroll_number,
-                'withholdee_pan' => $item->employee?->pan_number,
-                'withholdee_name' => $item->employee?->full_name,
-                'payment_date_bs' => $item->payrollRun->bs_date,
-                'payment_date_ad' => $item->payrollRun->run_date?->toDateString(),
-                'payment_amount_npr' => Money::round($item->gross_salary_npr, 2),
-                'tds_amount_npr' => $tdsAmt,
-                'revenue_code' => $revenueCode,
-                'tds_type_label' => $revenueHead,
-                'deposit_status' => Money::gte($totalSalaryTaxDeposited, Money::add($sst11211Total, $remun11112Total, 2)) ? 'deposited' : 'pending',
-                'voucher_no' => $salaryTaxDeposits->pluck('voucher_or_etds_ref')->filter()->implode(', ') ?: null,
+            $taxHeads = [
+                ['11211', '11211 — Social Security Tax (1% Salary SST)', $split['sst_payment_npr'], $split['sst_tax_npr']],
+                ['11112', '11112 — Remuneration / Salary Income Tax (e-TDS)', $split['remuneration_payment_npr'], $split['remuneration_tax_npr']],
             ];
+
+            foreach ($taxHeads as [$revenueCode, $revenueHead, $paymentAmt, $tdsAmt]) {
+                if (Money::isZero($tdsAmt)) {
+                    continue;
+                }
+
+                $etdsRows[] = [
+                    'sno' => $sno++,
+                    'source_category' => 'Salary Payroll',
+                    'source_ref' => $item->payrollRun->payroll_number,
+                    'withholdee_pan' => $item->employee?->pan_number,
+                    'withholdee_name' => $item->employee?->full_name,
+                    'payment_date_bs' => $item->payrollRun->bs_date,
+                    'payment_date_ad' => $item->payrollRun->run_date?->toDateString(),
+                    'payment_amount_npr' => $paymentAmt,
+                    'tds_amount_npr' => $tdsAmt,
+                    'revenue_code' => $revenueCode,
+                    'tds_type_label' => $revenueHead,
+                    'deposit_status' => Money::gte($totalSalaryTaxDeposited, Money::add($sst11211Total, $remun11112Total, 2)) ? 'deposited' : 'pending',
+                    'voucher_no' => $salaryTaxDeposits->pluck('voucher_or_etds_ref')->filter()->implode(', ') ?: null,
+                ];
+            }
         }
 
         // Vendor Service / Non-Salary Payable TDS (excluding reversed entries)
@@ -772,11 +787,13 @@ class NepalVatReportService
             ];
         }
 
-        $totalSalaryTaxDeducted = Money::add($sst11211Total, $remun11112Total, 2);
-        $pendingSalaryTax = Money::sub($totalSalaryTaxDeducted, $totalSalaryTaxDeposited, 2);
-        if (Money::lt($pendingSalaryTax, '0')) {
-            $pendingSalaryTax = '0.00';
-        }
+        // Deposits are recorded as one salary tax amount, so they cover the 11211 head first and then 11112
+        $remunerationTaxDeposited = Money::gt($totalSalaryTaxDeposited, $sst11211Total)
+            ? Money::sub($totalSalaryTaxDeposited, $sst11211Total, 2)
+            : '0.00';
+        $pendingRemunerationTax = Money::gt($remun11112Total, $remunerationTaxDeposited)
+            ? Money::sub($remun11112Total, $remunerationTaxDeposited, 2)
+            : '0.00';
         $pendingVendorTds = Money::sub($vendorTdsTotal, $vendorTdsSettled, 2);
 
         return [
@@ -837,9 +854,9 @@ class NepalVatReportService
                 [
                     'revenue_head' => '11112 — Salary Remuneration Income Tax (TDS)',
                     'total_assessed_npr' => $remun11112Total,
-                    'deposited_npr' => $totalSalaryTaxDeposited,
-                    'pending_npr' => Money::isZero($remun11112Total) ? '0.00' : $pendingSalaryTax,
-                    'status' => Money::isZero($remun11112Total) || Money::isZero($pendingSalaryTax) ? 'clear' : 'pending',
+                    'deposited_npr' => $remunerationTaxDeposited,
+                    'pending_npr' => $pendingRemunerationTax,
+                    'status' => Money::isZero($pendingRemunerationTax) ? 'clear' : 'pending',
                 ],
                 [
                     'revenue_head' => 'Vendor / Contractor Service TDS (e-TDS)',

@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { cashPaymentLimit } from '../lib/incomeTax';
 import { animateDrawerClose, animateDrawerOpen } from '../lib/motion';
 import {
     Account,
@@ -186,10 +187,11 @@ export function ReimbursementsPage() {
                 text: 'ITA Sec 21(1)(d2): Expense > NPR 2,000 without Vendor PAN will be disallowed for tax deduction.',
             });
         }
-        if (line.payment_method_by_claimant === 'cash' && gross > 25000 && !line.cash_exception_reason) {
+        const cashLimit = cashPaymentLimit(line.expense_date || claimDate);
+        if (line.payment_method_by_claimant === 'cash' && gross > cashLimit && !line.cash_exception_reason) {
             warnings.push({
                 severity: 'error',
-                text: 'ITA Sec 21(2): Cash > NPR 25,000 without a statutory exception is non-deductible.',
+                text: `ITA Sec 21(2): Cash > NPR ${cashLimit.toLocaleString('en-US')} without a statutory exception is non-deductible.`,
             });
         }
         if (line.invoice_type === 'abbreviated_tax_invoice' && gross > 10000) {
@@ -379,8 +381,8 @@ export function ReimbursementsPage() {
                 <strong>Pvt. Ltd. IRD & Companies Act Guardrails:</strong> Loans/advances to directors or personal drawings are blocked
                 under <strong>Companies Act 2063 Sec 101</strong> &amp; <strong>ITA 2058 Sec 21(1)(a)</strong>. Claimable 13% Input VAT
                 requires a <strong>Full Tax Invoice in Company PAN</strong> (VAT Rule 17/18). Expenses &gt; <strong>NPR 2,000</strong>{' '}
-                require Seller PAN (Sec 21(1)(d2)), and single cash payments &gt; <strong>NPR 25,000</strong> are disallowed unless a
-                statutory exception applies (Sec 21(2)).
+                require Seller PAN (Sec 21(1)(d2)), and single cash payments &gt; <strong>NPR 25,000</strong> (50,000 before
+                FY 2083/84) are disallowed unless a statutory exception applies (Sec 21(2)).
             </div>
 
             <Tabs

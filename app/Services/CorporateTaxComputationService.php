@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\AdvanceTaxInstallment;
 use App\Models\CorporateTaxComputation;
+use App\Models\CreditNote;
 use App\Models\ExpenseClaim;
 use App\Models\FiscalYear;
 use App\Models\JournalEntry;
@@ -13,6 +14,7 @@ use App\Models\Payment;
 use App\Models\SalesInvoice;
 use App\Models\TdsEntry;
 use App\Support\BikramSambatCalendar;
+use App\Support\IncomeTaxRules;
 use App\Support\Money;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +46,7 @@ class CorporateTaxComputationService
         $to = $fy->end_date->toDateString();
 
         $corpRate = (string) ($overrides['corporate_tax_rate_percent'] ?? $saved?->corporate_tax_rate_percent ?? '25.0000');
-        $itConcession = (string) ($overrides['it_export_concession_percent'] ?? $saved?->it_export_concession_percent ?? '50.0000');
+        $itConcession = (string) ($overrides['it_export_concession_percent'] ?? $saved?->it_export_concession_percent ?? IncomeTaxRules::itExportConcessionPercent($fy->start_bs_year));
         $acceleratedDep = (bool) ($overrides['accelerated_depreciation_eligible'] ?? $saved?->accelerated_depreciation_eligible ?? false);
         $broughtForwardLoss = Money::round((string) ($overrides['brought_forward_loss_npr'] ?? $saved?->brought_forward_loss_npr ?? '0'), 2);
         $otherDisallowed = Money::round((string) ($overrides['other_disallowed_expenses_npr'] ?? $saved?->other_disallowed_expenses_npr ?? '0'), 2);
@@ -77,15 +79,16 @@ class CorporateTaxComputationService
             );
         }
 
-        $cashVendorOver25k = Payment::with('bankAccount:id,is_cash')
+        $cashPaymentLimit = IncomeTaxRules::cashPaymentLimit($fy->start_bs_year);
+        $cashVendorOverLimit = Payment::with('bankAccount:id,is_cash')
             ->where('direction', Payment::DIRECTION_DISBURSEMENT)
             ->where('status', 'posted')
             ->whereBetween('payment_date', [$from, $to])
             ->get()
             ->filter(fn (Payment $p) => ($p->payment_method === 'cash' || ($p->bankAccount && $p->bankAccount->is_cash))
-                && Money::gt((string) $p->base_net_cash_npr, '25000'))
+                && Money::gt((string) $p->base_net_cash_npr, $cashPaymentLimit))
             ->values();
-        $cashVendorOver25kTotal = Money::sum($cashVendorOver25k->pluck('base_net_cash_npr')->all(), 2);
+        $cashVendorOverLimitTotal = Money::sum($cashVendorOverLimit->pluck('base_net_cash_npr')->all(), 2);
 
         $pollutionExpense = Money::round((string) ($overrides['pollution_control_expense_npr'] ?? $saved?->pollution_control_expense_npr ?? $glPollutionRd5240), 2);
         $rdExpense = Money::round((string) ($overrides['rd_expense_npr'] ?? $saved?->rd_expense_npr ?? '0'), 2);
@@ -104,7 +107,7 @@ class CorporateTaxComputationService
             $glDonations5230,
             $glPollutionRd5240,
             $claimNonDeductibleAddBack,
-            $cashVendorOver25kTotal,
+            $cashVendorOverLimitTotal,
             $otherDisallowed,
             $balancingChargeIncome,
         ], 2);
@@ -132,11 +135,12 @@ class CorporateTaxComputationService
         // Adjusted Taxable Income (ATI) before Sec 12 Donation
         $adjustedTaxableIncome = Money::sub($assessableIncomeBeforeCaps, $allowableSec17_18, 2);
 
-        // Sec 12 Donation Cap: lowest of actual donation, NPR 100,000, or 5% of positive ATI
+        // Sec 12 Donation Cap: lowest of actual donation, the fixed limit of the fiscal year, or 5% of positive ATI
+        $donationFixedCap = IncomeTaxRules::donationCap($fy->start_bs_year);
         $donation5PctAti = Money::gt($adjustedTaxableIncome, '0')
             ? Money::percent($adjustedTaxableIncome, '5.00', 2)
             : '0.00';
-        $donationCap = Money::gt($donation5PctAti, '100000.00') ? '100000.00' : $donation5PctAti;
+        $donationCap = Money::gt($donation5PctAti, $donationFixedCap) ? $donationFixedCap : $donation5PctAti;
         $allowableDonation = Money::gt($donationActual, $donationCap) ? $donationCap : $donationActual;
 
         $incomeAfterDonation = Money::sub($adjustedTaxableIncome, $allowableDonation, 2);
@@ -156,12 +160,23 @@ class CorporateTaxComputationService
         }
 
         // 4. Corporate Tax Rate & Sec 11 IT Export Concession Split
-        $exportSalesNpr = Money::sum(
-            SalesInvoice::where('status', SalesInvoice::STATUS_POSTED)
-                ->where('supply_type', 'export_zero_rated')
-                ->whereBetween('invoice_date', [$from, $to])
-                ->pluck('base_zero_rated_amount')
-                ->all(),
+        $exportSalesNpr = Money::sub(
+            Money::sum(
+                SalesInvoice::where('status', SalesInvoice::STATUS_POSTED)
+                    ->where('supply_type', 'export_zero_rated')
+                    ->whereBetween('invoice_date', [$from, $to])
+                    ->pluck('base_zero_rated_amount')
+                    ->all(),
+                2
+            ),
+            Money::sum(
+                CreditNote::where('status', 'posted')
+                    ->whereRelation('salesInvoice', 'supply_type', 'export_zero_rated')
+                    ->whereBetween('note_date', [$from, $to])
+                    ->pluck('base_grand_total')
+                    ->all(),
+                2
+            ),
             2
         );
         $totalRevenue = (string) $pnl['total_revenue_npr'];
@@ -238,6 +253,10 @@ class CorporateTaxComputationService
                 'sec98_extended_bs' => $sec98ExtBs,
                 'sec98_extended_ad' => $sec98ExtAd,
             ],
+            'statutory_limits' => [
+                'sec12_donation_fixed_cap_npr' => $donationFixedCap,
+                'sec21_cash_payment_limit_npr' => $cashPaymentLimit,
+            ],
             'accounting_summary' => [
                 'total_revenue_npr' => $totalRevenue,
                 'export_revenue_npr' => $exportSalesNpr,
@@ -252,7 +271,7 @@ class CorporateTaxComputationService
                 'gl_donations_5230_added_back_npr' => $glDonations5230,
                 'gl_pollution_rd_5240_added_back_npr' => $glPollutionRd5240,
                 'sec21_reimbursement_disallowed_npr' => $claimNonDeductibleAddBack,
-                'sec21_cash_vendor_payments_over_25k_npr' => $cashVendorOver25kTotal,
+                'sec21_cash_vendor_payments_over_25k_npr' => $cashVendorOverLimitTotal,
                 'other_disallowed_expenses_npr' => $otherDisallowed,
                 'balancing_charge_income_npr' => $balancingChargeIncome,
                 'total_add_backs_npr' => $totalAddBacks,
@@ -295,7 +314,7 @@ class CorporateTaxComputationService
                 'excess_credit_refundable_npr' => $excessCreditRefundable,
             ],
             'schedule_2_pools' => $schedule2['pools'],
-            'cash_disbursements_over_25k' => $cashVendorOver25k->map(fn (Payment $p) => [
+            'cash_disbursements_over_25k' => $cashVendorOverLimit->map(fn (Payment $p) => [
                 'payment_number' => $p->payment_number,
                 'payment_date' => $p->payment_date->toDateString(),
                 'bs_date' => $p->bs_date,
@@ -329,7 +348,7 @@ class CorporateTaxComputationService
                 ['fiscal_year_id' => $fy->id],
                 [
                     'corporate_tax_rate_percent' => $data['corporate_tax_rate_percent'] ?? '25.0000',
-                    'it_export_concession_percent' => $data['it_export_concession_percent'] ?? '50.0000',
+                    'it_export_concession_percent' => $data['it_export_concession_percent'] ?? IncomeTaxRules::itExportConcessionPercent($fy->start_bs_year),
                     'accelerated_depreciation_eligible' => (bool) ($data['accelerated_depreciation_eligible'] ?? false),
                     'brought_forward_loss_npr' => $data['brought_forward_loss_npr'] ?? '0',
                     'other_disallowed_expenses_npr' => $data['other_disallowed_expenses_npr'] ?? '0',

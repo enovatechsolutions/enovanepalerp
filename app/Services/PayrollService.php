@@ -128,7 +128,8 @@ class PayrollService
                     ? $basicSalary
                     : '0.00';
 
-                $grossSalary = Money::sum([$basicSalary, $allowance, $overtimePay, $festivalAllowance], 2);
+                $regularSalary = Money::add($basicSalary, $allowance, 2);
+                $grossSalary = Money::sum([$regularSalary, $overtimePay, $festivalAllowance], 2);
 
                 $employeeSsf = '0.00';
                 $employerSsf = '0.00';
@@ -159,8 +160,9 @@ class PayrollService
                     $taxCalc = $this->taxCalculator->grossUpForTargetNet(
                         employee: $emp,
                         contract: $contract,
-                        fiscalYear: $period->fiscalYear,
+                        period: $period,
                         targetNetNpr: $targetNet,
+                        regularTargetNetNpr: $regularSalary,
                         monthlyEmployeeSsfOrPfNpr: Money::add($employeeSsf, $employeePf, 2),
                         declaration: $declaration,
                     );
@@ -173,8 +175,9 @@ class PayrollService
                     $taxCalc = $this->taxCalculator->calculateMonthlyTax(
                         employee: $emp,
                         contract: $contract,
-                        fiscalYear: $period->fiscalYear,
+                        period: $period,
                         monthlyGrossNpr: $grossSalary,
+                        regularMonthlyGrossNpr: $regularSalary,
                         monthlyEmployeeSsfOrPfNpr: Money::add($employeeSsf, $employeePf, 2),
                         declaration: $declaration,
                     );

@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { cashPaymentLimit } from '../lib/incomeTax';
 import { movePill } from '../lib/motion';
 import { AttachmentRecord, BankAccount, Client, Vendor } from '../types';
 
@@ -160,17 +161,16 @@ export function PaymentsPage() {
         load();
     }, []);
 
+    const effectivePaymentDate =
+        paymentMethod === 'cheque' ? (chequeStatusInput === 'cleared' ? chequeClearedDate : chequeDate) : payDate;
+    const cashLimit = cashPaymentLimit(effectivePaymentDate);
+
     const submitPayment = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
         setWarning(null);
         const bank = banks.find((b) => String(b.id) === bankId);
         const isCheque = paymentMethod === 'cheque';
-        const effectivePaymentDate = isCheque
-            ? chequeStatusInput === 'cleared'
-                ? chequeClearedDate
-                : chequeDate
-            : payDate;
 
         const basePayload: Record<string, unknown> = {
             bank_account_id: Number(bankId),
@@ -644,9 +644,9 @@ export function PaymentsPage() {
 
                             {mode === 'disbursement' &&
                                 (paymentMethod === 'cash' || banks.find((b) => String(b.id) === bankId)?.is_cash) &&
-                                Number(cashAmount) > 25000 && (
+                                Number(cashAmount) > cashLimit && (
                                     <div className="alert alert--warn text-[12.5px]">
-                                        IRD Sec 21 Warning: Paying more than NPR 25,000 in Cash may disqualify this expense for corporate income tax deduction. Use Bank Transfer, Cheque, or ConnectIPS instead.
+                                        IRD Sec 21 Warning: Paying more than NPR {cashLimit.toLocaleString('en-US')} in Cash may disqualify this expense for corporate income tax deduction. Use Bank Transfer, Cheque, or ConnectIPS instead.
                                     </div>
                                 )}
 

@@ -221,10 +221,18 @@ final class BikramSambatCalendar
 
     public static function fiscalYearCodeFromBs(int $bsYear, int $bsMonth): string
     {
-        $startYear = $bsMonth >= 4 ? $bsYear : $bsYear - 1;
+        $startYear = self::fiscalStartYearFromBs($bsYear, $bsMonth);
         $endSuffix = ($startYear + 1) % 100;
 
         return sprintf('%04d/%02d', $startYear, $endSuffix);
+    }
+
+    /**
+     * BS year in which the fiscal year containing the given month starts (Shrawan is month 4).
+     */
+    public static function fiscalStartYearFromBs(int $bsYear, int $bsMonth): int
+    {
+        return $bsMonth >= 4 ? $bsYear : $bsYear - 1;
     }
 
     private static function daysInYear(int $year): int

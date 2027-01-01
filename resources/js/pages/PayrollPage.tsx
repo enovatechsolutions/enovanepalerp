@@ -5,6 +5,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Tabs } from '../components/Tabs';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest, ApiError, formatMoney } from '../lib/api';
+import { cashPaymentLimit } from '../lib/incomeTax';
 import {
     BankAccount,
     EmploymentContract,
@@ -933,9 +934,10 @@ export function PayrollPage() {
                                 />
                             </div>
                             {(payForm.payment_method === 'cash' || banks.find((b) => String(b.id) === payForm.bank_account_id)?.is_cash) &&
-                                Number(payForm.amount_npr) > 25000 && (
+                                Number(payForm.amount_npr) > cashPaymentLimit(payForm.payment_date) && (
                                     <div className="alert alert--warn text-[12px]">
-                                        IRD Sec 21 Warning: Cash salary payout above NPR 25,000 may be disallowed for income tax deduction.
+                                        IRD Sec 21 Warning: Cash salary payout above NPR{' '}
+                                        {cashPaymentLimit(payForm.payment_date).toLocaleString('en-US')} may be disallowed for income tax deduction.
                                     </div>
                                 )}
                         </div>
